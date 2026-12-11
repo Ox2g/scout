@@ -167,22 +167,21 @@ class TagSyncService:
                     (ts, article_id, tag_id),
                 )
 
-        # Detect explicit user removals compared to last_synced_tags_json
+        # Detect explicit user removals by comparing canonical tag IDs (safe across aliases and merges)
         if prior_synced_set:
-            current_lower = {name.lower() for name in current_canonical_names}
-            removed_names = prior_synced_set - current_lower
-            for removed_name in removed_names:
-                if removed_name == "clippings":
+            current_ids = {tag_row["id"] for tag_row in resolved_tag_rows}
+            for prior_name in prior_synced_set:
+                if prior_name == "clippings":
                     continue
-                tag_row = self._resolve_canonical_tag(conn, removed_name)
-                if tag_row is not None and tag_row["kind"] != "system":
+                prior_row = self._resolve_canonical_tag(conn, prior_name)
+                if prior_row is not None and prior_row["kind"] != "system" and prior_row["id"] not in current_ids:
                     conn.execute(
                         """
                         UPDATE article_tags
                         SET suppressed = 1, updated_at_utc = ?
                         WHERE article_id = ? AND tag_id = ?
                         """,
-                        (ts, article_id, tag_row["id"]),
+                        (ts, article_id, prior_row["id"]),
                     )
 
         conn.execute(

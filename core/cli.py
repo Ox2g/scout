@@ -15,6 +15,7 @@ from core.logging_utils import ScoutLogger
 from core.recommender import RecommendationService
 from core.scanner import ClippingScanner
 from core.tags_sync import TagSyncService
+from core.taxonomy import TaxonomyService
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -63,6 +64,24 @@ def build_parser() -> argparse.ArgumentParser:
     pol_rb = sub.add_parser("policy-rollback", help="Roll back an automated policy version")
     pol_rb.add_argument("version", type=int, help="Target auto_learn policy version to roll back")
     pol_rb.add_argument("--reason", default="用户撤回自动策略调整")
+
+    tc = sub.add_parser("tag-create", help="Create a new topic category in SQLite")
+    tc.add_argument("name")
+    tc.add_argument("--definition", required=True)
+    tc.add_argument("--aliases", default="")
+    tc.add_argument("--boundary", default="")
+
+    tr = sub.add_parser("tag-reclassify", help="Preview or execute historical reclassification for a tag")
+    tr.add_argument("--version", type=int, required=True)
+    tr.add_argument("--tag", required=True)
+    tr.add_argument("--preview", action="store_true")
+
+    tm = sub.add_parser("tag-merge", help="Merge source category into target category keeping old name as alias")
+    tm.add_argument("source")
+    tm.add_argument("target")
+
+    trb = sub.add_parser("tag-rollback", help="Roll back automated changes from a taxonomy version")
+    trb.add_argument("version", type=int)
 
     return parser
 
@@ -157,6 +176,34 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "policy-rollback":
         rec_svc = RecommendationService(db, logger=logger)
         print(json.dumps(rec_svc.rollback_policy(args.version, source_host=args.host, reason=args.reason), ensure_ascii=False))
+        return 0
+
+    if args.command == "tag-create":
+        tax = TaxonomyService(db, vault_root=cfg.vault_root, logger=logger)
+        aliases = [a.strip() for a in args.aliases.split(",") if a.strip()]
+        res = tax.create_category(name=args.name, definition=args.definition, aliases=aliases, boundary_note=args.boundary)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    if args.command == "tag-reclassify":
+        tax = TaxonomyService(db, vault_root=cfg.vault_root, logger=logger)
+        if args.preview:
+            res = tax.preview_reclassify(target_tag_name=args.tag)
+        else:
+            res = tax.reclassify_history(taxonomy_version=args.version, target_tag_name=args.tag)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    if args.command == "tag-merge":
+        tax = TaxonomyService(db, vault_root=cfg.vault_root, logger=logger)
+        res = tax.merge_categories(source_name=args.source, target_name=args.target)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    if args.command == "tag-rollback":
+        tax = TaxonomyService(db, vault_root=cfg.vault_root, logger=logger)
+        res = tax.rollback_version(args.version)
+        print(json.dumps(res, ensure_ascii=False))
         return 0
 
     return 1
