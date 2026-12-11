@@ -1,0 +1,22 @@
+# Local configuration and runtime
+.env
+.env.*
+!.env.example
+/config.toml
+/.runtime/
+/.runtime-test/
+/.claude/settings.local.json
+
+# Rust and browser extension build output
+/target/
+/extension/node_modules/
+/extension/dist/
+
+# Reproducible documentation output
+/docs/**/output/
+
+# Local editor and OS files
+/.idea/
+/.vscode/
+*.swp
+.DS_Store
