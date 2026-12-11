@@ -11,6 +11,12 @@
 - 使用临时 SQLite 和隔离的 Obsidian 测试资料库。真实文章、图片、数据库和浏览器会话数据留在本机。客户端改动在 macOS 实际运行验收。
 - 文档和工程配置调整验证相对链接、状态和目标文件。各 Agent 的能力按宿主逐项核验。
 
+## Scout worktree
+
+- 主工作区保持在 `master`。开发前用 `git worktree list --porcelain` 和 `git status --short --branch` 核对主仓库与已有 checkout，复用本任务的隔离工作区。
+- 新任务由执行开发的一方用 `git worktree add -b feature/<slug> ../scout-<slug> master` 从主仓库创建同级目录，分支前缀随任务类型调整。交接时记录目标绝对路径、分支和基线提交。实现与测试显式指定该目录。
+- 在任务 worktree 中验证并启动隔离验收。用户确认后回主工作区集成到 `master`，核实任务提交已保留，并检查未提交文件、被忽略的本机资料和任务进程。安全清理本任务的工作区时，从主工作区执行 `git worktree remove`，再复查 Git 登记和分支。
+
 ## ai-stack 管理
 
 - 共享规约、项目 hooks 和日志 skill 由 ai-stack 安装器维护。更新时从 ai-stack 仓库对本仓库分别运行 `./install <Scout 路径>` 与 `./install --claude <Scout 路径>`。Scout 专用规约写在受管区块之外。
