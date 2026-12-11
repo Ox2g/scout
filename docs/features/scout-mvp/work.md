@@ -10,7 +10,7 @@
 
 **Methodology:** TDD + Tidy First — structural and behavioral commits split. Commit prefixes: `tidy:` / `feat:` / `fix:` / `test:` / `docs:` / `chore:`. After each task, both compliance review (spec adherence) and code-quality review must pass before the next task starts.
 
-**Spec:** [`docs/superpowers/specs/2026-05-17-scout-design.md`](../specs/2026-05-17-scout-design.md)
+**Design:** [Scout MVP design](design.md)
 
 ---
 
@@ -5551,8 +5551,8 @@ The smoke test is a manual recipe that proves the full vertical slice. It assume
 Personal article information-filtering tool. Ingests articles, ignores what's already been seen, surfaces what's new — and accumulates a knowledge graph as a side effect.
 
 See:
-- Design spec: [`docs/superpowers/specs/2026-05-17-scout-design.md`](docs/superpowers/specs/2026-05-17-scout-design.md)
-- Implementation plan: [`docs/superpowers/plans/2026-05-17-scout-backend-mvp.md`](docs/superpowers/plans/2026-05-17-scout-backend-mvp.md)
+- Design spec: [Scout MVP design](docs/features/scout-mvp/design.md)
+- Implementation plan: [Scout backend MVP implementation plan](docs/features/scout-mvp/work.md)
 
 ## Quickstart (development)
 
@@ -5703,7 +5703,7 @@ Coverage of the spec sections:
 - §5.3 threshold table: Task 10 (`ThresholdJudge`) with values from spec; Task 19 surfaces them via `AppConfig`.
 - §6 trait boundaries: Task 3 defines all traits; Tasks 11–15 implement the MVP impls; Task 12 (Mock) + 13 (Entity) close the resolver story.
 - §7 UI surfaces: Tasks 19 (layout/static), 20 (login + auth), 21 (`/ingest`), 22 (`/`), 23 (`/articles/:id`).
-  - **Browser extension** is intentionally out of scope for this plan (see [`docs/superpowers/plans/`](.) Plan 2 placeholder).
+  - **Browser extension** is deferred to Plan 2.
   - **Feedback UI buttons** are deferred to Plan 5 — the `feedback` table and `FeedbackRepo` exist in this plan but the buttons are not rendered yet.
   - **Digests** are deferred to Plan 3 — tables exist (added in a follow-up migration when Plan 3 runs).
 - §8 project layout: Tasks 1, 4, 10, 11, 19, 24 produce the laid-out crates.

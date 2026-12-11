@@ -381,8 +381,8 @@ scout/
 ├── extension/                    # browser extension, separate TS project
 ├── migrations/                   # sqlx migration files
 ├── docs/
-│   ├── superpowers/specs/        # design docs
-│   ├── superpowers/plans/        # implementation plans
+│   ├── specs/                    # current project specifications
+│   ├── features/scout-mvp/       # MVP design and implementation checklist
 │   └── adr/                      # architecture decision records
 ├── docker-compose.yml            # same file used in dev and prod
 ├── config.example.toml
@@ -448,8 +448,8 @@ Every change follows the cycle:
 
 ## 12. Documentation conventions
 
-- Design specs: `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
-- Implementation plans: `docs/superpowers/plans/YYYY-MM-DD-<topic>-plan.md`
+- Current specifications: `docs/specs/`.
+- Feature designs and implementation plans: `docs/features/<topic>/design.md` and `docs/features/<topic>/work.md`.
 - ADRs for non-trivial architectural decisions: `docs/adr/NNNN-<title>.md` (lightweight: Context / Decision / Consequences)
 - README kept minimal and pointing into `docs/`.
 
