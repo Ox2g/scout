@@ -109,15 +109,15 @@ class TaxonomyService:
                 return
             # Import any newly added manual markdown tags (excluding tags intentionally removed by this operation)
             raw_tags = parsed.fields.get("tags")
+            tag_values = raw_tags if isinstance(raw_tags, list) else ([raw_tags] if raw_tags else [])
             excluded = {normalize_tag_name(n).lower() for n in (removed_tag_names or set())}
-            if isinstance(raw_tags, list):
-                filtered_raw = [
-                    str(t)
-                    for t in raw_tags
-                    if normalize_tag_name(str(t)).lower() not in excluded
-                ]
-                if filtered_raw:
-                    self.tag_sync.sync_from_frontmatter(conn, article_id, filtered_raw, now)
+            filtered_raw = [
+                str(t)
+                for t in tag_values
+                if normalize_tag_name(str(t)).lower() not in excluded
+            ]
+            if filtered_raw:
+                self.tag_sync.sync_from_frontmatter(conn, article_id, filtered_raw, now)
 
             active_tags = [
                 r["name"]

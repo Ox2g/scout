@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from core.db import ScoutDatabase
-from core.frontmatter import parse_markdown_document
+from core.frontmatter import parse_markdown_document, update_frontmatter_preserving_unknown
 from core.scanner import ClippingScanner
 from core.tags_sync import TagSyncService
 from core.taxonomy import TaxonomyService
@@ -146,6 +146,34 @@ class TestS08TaxonomyEvolution(unittest.TestCase):
             restored = (vault / eval_rel).read_bytes()
             self.assertIn(expected_metadata, restored)
             self.assertTrue(restored.endswith(expected_body_tail))
+
+    def test_reclassification_imports_a_new_manual_scalar_tag_before_writeback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            article_id = self._seed_articles(db, vault)["eval"]
+            with db.connect() as conn:
+                relative_path = conn.execute("SELECT relative_path FROM articles WHERE id = ?", (article_id,)).fetchone()[0]
+            clipping = vault / relative_path
+            original = clipping.read_bytes().decode("utf-8")
+            clipping.write_bytes(update_frontmatter_preserving_unknown(original, {"tags": "临时手工标注"}).encode("utf-8"))
+
+            tax = TaxonomyService(db, vault_root=vault)
+            category = tax.create_category(name="智能体评测", definition="智能体评测基准", aliases=["Agent Eval"])
+            tax.reclassify_history(taxonomy_version=category["taxonomy_version"], target_tag_name="智能体评测")
+
+            with db.connect() as conn:
+                tag = conn.execute(
+                    "SELECT at.source FROM article_tags at JOIN tags t ON t.id=at.tag_id "
+                    "WHERE at.article_id=? AND t.name=? AND at.suppressed=0",
+                    (article_id, "临时手工标注"),
+                ).fetchone()
+            self.assertIsNotNone(tag)
+            self.assertEqual(tag[0], "manual_markdown")
+            fields = parse_markdown_document(clipping.read_text(encoding="utf-8")).fields
+            self.assertIn("临时手工标注", fields["tags"])
 
     def test_merge_keeps_alias_and_deduplicates_and_split_flags_ambiguous(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
