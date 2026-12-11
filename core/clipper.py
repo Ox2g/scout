@@ -17,6 +17,7 @@ from core.extractor import (
 )
 from core.frontmatter import detect_source_type, normalize_url
 from core.logging_utils import ScoutLogger
+from core.sources import default_source_extractors
 from core.tags_sync import TagSyncService
 from core.writer import ClippingPayload, ClippingWriter, ImageAsset
 
@@ -84,7 +85,10 @@ class ScoutClipper:
             tag_assign_hook=self.tag_service.assign_article_tags,
         )
         self.recommender = recommender
-        self.source_extractors = dict(source_extractors or {})
+        merged_extractors = default_source_extractors()
+        if source_extractors:
+            merged_extractors.update(source_extractors)
+        self.source_extractors = merged_extractors
 
     def _extract_document(self, url: str, raw_html: str) -> ExtractedDocument:
         source_type = detect_source_type(url)
