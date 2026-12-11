@@ -21,7 +21,7 @@
 | `scripts/` | 当前规模下统一存放开发脚本，首个计划入口为 `scripts/smoke.sh` | 计划 |
 | `.github/workflows/` | CI 验证入口 | 计划 |
 
-Cargo workspace、Rust 工具链、开发 Compose 和配置样例在对应任务中落到仓库根目录。crate 内的详细文件清单见 [MVP 实施清单](../features/scout-mvp/work.md#file-map)。
+Cargo workspace、Rust 工具链、开发 Compose 和配置样例在对应任务中落到仓库根目录。crate 内的详细文件清单见 [MVP 实施清单](../features/scout-mvp/2026-05-17-work.md#file-map)。
 
 ## 文档归属与状态
 

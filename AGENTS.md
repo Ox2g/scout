@@ -2,7 +2,7 @@
 
 ## 项目边界
 
-- Scout 面向单用户、自托管的中英文阅读场景。首期范围和验收以 [MVP 设计稿](docs/features/scout-mvp/design.md)及其确认记录为准。设计稿处于评审阶段，按 [MVP 实施清单](docs/features/scout-mvp/work.md)跟踪实施进度。
+- Scout 面向单用户、自托管的中英文阅读场景。首期范围和验收以 [MVP 设计稿](docs/features/scout-mvp/2026-05-17-design.md)及其确认记录为准。设计稿处于评审阶段，按 [MVP 实施清单](docs/features/scout-mvp/2026-05-17-work.md)跟踪实施进度。
 - [仓库结构规约](docs/specs/repository-layout.md)统一定义源码、文档、脚本和本地运行文件的归属。后续开发沿用 Rust workspace 和 Axum 服务端渲染架构。
 
 ## 开发与验证

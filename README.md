@@ -6,7 +6,7 @@ Scout 是一个自托管的个人阅读信息筛选工具。它计划从中英�
 
 | 文档 | 用途 |
 | --- | --- |
-| [MVP 设计稿](docs/features/scout-mvp/design.md) | 产品范围、数据模型和处理流程 |
-| [后端 MVP 实施清单](docs/features/scout-mvp/work.md) | 开发顺序、验证步骤和任务进度 |
+| [MVP 设计稿](docs/features/scout-mvp/2026-05-17-design.md) | 产品范围、数据模型和处理流程 |
+| [后端 MVP 实施清单](docs/features/scout-mvp/2026-05-17-work.md) | 开发顺序、验证步骤和任务进度 |
 | [仓库结构规约](docs/specs/repository-layout.md) | 目录职责、文档层级和本地文件管理 |
 | [项目协作规约](AGENTS.md) | 项目边界、开发约定和交付要求 |
