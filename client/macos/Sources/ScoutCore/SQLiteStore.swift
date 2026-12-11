@@ -229,7 +229,7 @@ public final class SQLiteStore {
             sqlite3_finalize(insStmt)
 
             // Insert idempotent feedback_events row for autonomous learning across Agents
-            let dedupeInput = "\(articleId)|tier_override|\(article.recommendationTier)|\(newTier)|\(reason.trimmingCharacters(in: .whitespacesAndNewlines))"
+            let dedupeInput = "\(articleId)|tier_override|\(newTier)|\(reason.trimmingCharacters(in: .whitespacesAndNewlines))"
             let hash = SHA256.hash(data: Data(dedupeInput.utf8)).map { String(format: "%02x", $0) }.joined()
             let dedupeKey = String(hash.prefix(32))
             let topicsJSON = String(data: (try? JSONSerialization.data(withJSONObject: article.topicTags)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"

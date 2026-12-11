@@ -292,7 +292,8 @@ class RecommendationService:
         to_tier: str,
         reason: str,
     ) -> str:
-        raw = f"{article_id}|{event_type}|{from_tier}|{to_tier}|{reason.strip()}"
+        # Exclude from_tier so replaying the same override decision after tier already changed stays idempotent
+        raw = f"{article_id}|{event_type}|{to_tier}|{reason.strip()}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
     def record_reading_event(
