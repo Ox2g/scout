@@ -149,21 +149,32 @@ final class AppViewModel: ObservableObject {
             return
         }
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        let environment = ProcessInfo.processInfo.environment
+        var arguments: [String] = []
+        if let python = environment["SCOUT_PYTHON"], !python.isEmpty {
+            proc.executableURL = URL(fileURLWithPath: python)
+        } else {
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            arguments.append("python3")
+        }
         proc.currentDirectoryURL = repoRoot
-        proc.arguments = [
-            "python3", "-m", "core.cli",
+        arguments += ["-B", "-m", "core.cli"]
+        if let config = environment["SCOUT_CONFIG_PATH"] {
+            arguments += ["--config", config]
+        }
+        arguments += [
             "--vault", vaultRoot.path,
             "--db", dbPath,
             "scan",
         ]
+        proc.arguments = arguments
         do {
             try proc.run()
             proc.waitUntilExit()
             if proc.terminationStatus == 0 {
                 statusBanner = "资料库重新扫描完成，已同步最新路径、概要与手工标签。"
             } else {
-                errorMessage = "重新扫描退出码 \(proc.terminationStatus)"
+                errorMessage = "重新扫描退出码 \(proc.terminationStatus)。请检查资料库设置与 Python 3.11+。"
             }
             reload()
         } catch {

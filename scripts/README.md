@@ -1,0 +1,19 @@
+# Scout 脚本清单
+
+**状态** `current` · 2026-12-12
+
+本清单记录 `scripts/` 下全部受管脚本的职责与用法；实际执行入口以脚本本身为准。
+
+| 路径 | 职责 | 测试覆盖 |
+| --- | --- | --- |
+| [verify_hosts.py](ops/verify_hosts.py) | 检测宿主安装路径，按四个宿主标签各跑一次离线收录。实际 skill 加载、浏览器访问和真实来源需另行现场验证 | [宿主测试](../tests/test_s07_host_adapters.py) |
+| [setup_acceptance_env.py](ops/setup_acceptance_env.py) | 生成合成 Obsidian 和 SQLite，或复用同路径下带有效标记的样本 | [验收脚本测试](../tests/test_acceptance_setup.py) |
+| [launch_acceptance_app.sh](ops/launch_acceptance_app.sh) | 创建或复用隔离样本、编译和启动 macOS ScoutApp | [验收脚本测试](../tests/test_acceptance_setup.py) |
+
+CLI 需要 Python 3.11 或更新版本。macOS 启动器自动选择可用版本，重新扫描沿用同一解释器及该样本的配置和日志。通过 `SCOUT_PYTHON` 可指定解释器的绝对路径。
+
+```bash
+bash scripts/ops/launch_acceptance_app.sh
+```
+
+默认启动在 `.runtime-test/acceptance.*` 下创建新的合成资料库。将已有带标记的样本路径作为唯一参数可以恢复上次验收的状态。显式运行 `python3.11 scripts/ops/setup_acceptance_env.py --target-dir <目录> --reset` 前先关闭相应验收窗口。重建会将旧样本整个移动到报告中的 `previous_fixture` 路径。包含文件但缺少有效标记的目标目录会被拒绝。默认样本和重建备份均放在 Git 忽略的运行时目录中。
