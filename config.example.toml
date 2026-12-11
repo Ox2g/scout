@@ -1,0 +1,9 @@
+# Scout local configuration example.
+# Copy to config.toml (gitignored) and point vault_root to your local Obsidian vault.
+# For isolated testing/acceptance, use .runtime-test/ instead of a private vault.
+
+[scout]
+vault_root = ".runtime-test/acceptance/vault"
+db_path = ".runtime-test/acceptance/scout.sqlite3"
+log_dir = ".runtime-test/acceptance/logs/app"
+clippings_subdir = "Clippings"
