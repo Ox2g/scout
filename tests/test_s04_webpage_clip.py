@@ -1,0 +1,105 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.clipper import ScoutClipper
+from core.db import ScoutDatabase
+from tests.fixtures.synthetic_vault import TINY_PNG_BYTES
+
+SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>构建高可靠 Agent Harness 的四项工程实践 | Engineering Blog</title>
+  <meta name="author" content="林工程">
+  <meta name="description" content="总结长期运行 Agent 的交接、测试与状态恢复经验。">
+  <meta property="article:published_time" content="2026-12-10T09:00:00Z">
+</head>
+<body>
+  <nav><a href="/">首页</a><a href="/about">关于</a></nav>
+  <main>
+    <article>
+      <h1>构建高可靠 Agent Harness 的四项工程实践</h1>
+      <p>在 120 次长程任务基准评测中，我们发现 68% 的失败来自交接状态缺失，而不是模型推理能力不足。</p>
+      <h2>1. 显式任务清单与状态回放</h2>
+      <blockquote>所有跨会话状态必须落盘到结构化文件，而不是留在聊天上下文里。</blockquote>
+      <p>我们参考了 <a href="https://example.org/spec-guide">规格驱动交付指南</a> 中的验证清单设计。</p>
+      <pre><code class="language-python">def verify_handoff(state_path: str) -> bool:
+    return bool(state_path)
+</code></pre>
+      <figure>
+        <img src="https://cdn.example.org/harness-flow.png" alt="交接架构图">
+      </figure>
+      <h2>2. 自动化回归验证</h2>
+      <ul>
+        <li>每次增量提交前运行完整单测</li>
+        <li>在隔离目录执行写入与中断恢复演练</li>
+      </ul>
+    </article>
+  </main>
+  <section class="comments">
+    <h3>评论区</h3>
+    <p>沙发！写得不错，无关评论不应出现在正文。</p>
+  </section>
+  <footer>Copyright 2026 Synthetic Corp</footer>
+</body>
+</html>
+"""
+
+
+class TestS04WebpageClipper(unittest.TestCase):
+    def test_clip_ordinary_webpage_preserves_structure_code_links_images_and_grounded_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+
+            clipper = ScoutClipper(
+                db=db,
+                vault_root=vault,
+                html_fetcher=lambda url: SYNTHETIC_BLOG_HTML,
+                image_fetcher=lambda url: (TINY_PNG_BYTES, "png"),
+            )
+            res = clipper.clip_url("https://blog.example.org/agent-harness")
+
+            self.assertEqual(res.status, "clipped")
+            self.assertEqual(res.source_type, "webpage")
+            self.assertTrue(res.relative_path.startswith("Clippings/"))
+            self.assertTrue(res.summary)
+            # Grounded summary must reference real content from the article (e.g. 120 / 68% / 交接 / Harness)
+            self.assertTrue(any(k in res.summary for k in ("120", "68%", "交接", "Harness", "基准")))
+            self.assertIn("AI 智能体", res.tags)
+
+            md_text = (vault / res.relative_path).read_text(encoding="utf-8")
+            self.assertIn("## 1. 显式任务清单与状态回放", md_text)
+            self.assertIn("> 所有跨会话状态必须落盘到结构化文件", md_text)
+            self.assertIn("[规格驱动交付指南](https://example.org/spec-guide)", md_text)
+            self.assertIn("```python", md_text)
+            self.assertIn("def verify_handoff", md_text)
+            self.assertIn("![[Clippings/_resources/", md_text)
+            # Nav, comments, footer must be excluded
+            self.assertNotIn("无关评论不应出现在正文", md_text)
+            self.assertNotIn("Copyright 2026 Synthetic Corp", md_text)
+
+    def test_duplicate_url_submission_returns_existing_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            clipper = ScoutClipper(
+                db=db,
+                vault_root=vault,
+                html_fetcher=lambda url: SYNTHETIC_BLOG_HTML,
+                image_fetcher=lambda url: (TINY_PNG_BYTES, "png"),
+            )
+            r1 = clipper.clip_url("https://blog.example.org/agent-harness")
+            r2 = clipper.clip_url("https://blog.example.org/agent-harness?utm_medium=chat")
+            self.assertEqual(r1.article_id, r2.article_id)
+            self.assertTrue(r2.is_duplicate)
+            self.assertEqual(len(list((vault / "Clippings").glob("*.md"))), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
