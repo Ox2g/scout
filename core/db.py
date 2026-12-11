@@ -26,10 +26,6 @@ def _migration_statements(script: str) -> Iterator[str]:
         yield script[start:]
 
 
-def _migration_authorizer(action: int, *_args: str | None) -> int:
-    # The migrator owns the transaction boundary for schema, marker and seed data.
-    return sqlite3.SQLITE_DENY if action in {sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT} else sqlite3.SQLITE_OK
-
 SEED_TOPIC_TAGS: list[dict[str, object]] = [
     {
         "id": "tag-topic-ai-agent",
@@ -147,17 +143,26 @@ class ScoutDatabase:
                 row["version"]
                 for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
             }
+            executing_script = False
+
+            def authorize(action: int, *_args: str | None) -> int:
+                # The transaction boundary belongs to the migrator.
+                if executing_script and action in {sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT}:
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            conn.set_authorizer(authorize)
             for sql_file in migration_files:
                 version = sql_file.stem
                 if version in applied:
                     continue
                 sql_text = sql_file.read_text(encoding="utf-8")
-                conn.set_authorizer(_migration_authorizer)
+                executing_script = True
                 try:
                     for statement in _migration_statements(sql_text):
                         conn.execute(statement)
                 finally:
-                    conn.set_authorizer(None)
+                    executing_script = False
                 conn.execute(
                     "INSERT INTO schema_migrations (version, applied_at_utc) VALUES (?, ?)",
                     (version, now),
