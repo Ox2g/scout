@@ -7,14 +7,16 @@ import fcntl
 import hashlib
 import json
 import mimetypes
+import os
 import re
-import threading
 import time
 import urllib.request
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from itertools import count
+from typing import Callable, Iterator
 from urllib.parse import quote
 
 from core.db import ScoutDatabase
@@ -110,9 +112,6 @@ class SaveResult:
 class ClippingWriter:
     """Writes Obsidian clippings atomically with image resources, dedupe, and recovery."""
 
-    _process_locks_guard = threading.Lock()
-    _process_locks: dict[str, threading.Lock] = {}
-
     def __init__(
         self,
         db: ScoutDatabase,
@@ -130,60 +129,62 @@ class ClippingWriter:
         self.logger = logger
         self.tag_assign_hook = tag_assign_hook
 
-    @classmethod
-    def _get_thread_lock(cls, key: str) -> threading.Lock:
-        with cls._process_locks_guard:
-            lock = cls._process_locks.get(key)
-            if lock is None:
-                lock = threading.Lock()
-                cls._process_locks[key] = lock
-            return lock
-
     def _build_obsidian_uri(self, relative_path: str) -> str:
         vault_name = quote(self.vault_root.name)
         file_param = quote(relative_path)
         return f"obsidian://open?vault={vault_name}&file={file_param}"
 
-    def _lock_dir(self) -> Path:
-        lock_dir = self.db.db_path.parent / ".locks"
-        lock_dir.mkdir(parents=True, exist_ok=True)
-        return lock_dir
-
-    def _choose_relative_path(self, title: str, norm_url: str) -> tuple[str, str]:
+    @contextmanager
+    def _vault_write_lock(self) -> Iterator[None]:
+        # All URLs share one Markdown/resource namespace, including across processes.
         clippings_dir = self.vault_root / self.clippings_subdir
         clippings_dir.mkdir(parents=True, exist_ok=True)
-        base_stem = sanitize_filename_stem(title)
-        candidate_rel = f"{self.clippings_subdir}/{base_stem}.md"
-        candidate_abs = self.vault_root / candidate_rel
-
-        if not candidate_abs.exists():
-            return candidate_rel, base_stem
-
-        # Check if existing file belongs to the same source URL (idempotent / crash recovery)
+        fd = os.open(clippings_dir, os.O_RDONLY)
         try:
-            existing_parsed = parse_markdown_document(candidate_abs.read_text(encoding="utf-8"))
-            existing_src = normalize_url(str(existing_parsed.fields.get("source") or ""))
-            if existing_src == norm_url:
-                return candidate_rel, base_stem
-        except OSError:
-            pass
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
 
-        # Different source with same title -> append stable hash suffix
-        suffix = stable_url_suffix(norm_url, 6)
-        suffixed_stem = f"{base_stem}-{suffix}"
-        return f"{self.clippings_subdir}/{suffixed_stem}.md", suffixed_stem
+    def _choose_relative_path(self, title: str, norm_url: str) -> tuple[str, str]:
+        base_stem = sanitize_filename_stem(title)
+        suffixed_stem = f"{base_stem}-{stable_url_suffix(norm_url)}"
+        resources = self.vault_root / self.clippings_subdir / "_resources"
+        with self.db.connect() as conn:
+            for index in count():
+                stem = base_stem if index == 0 else suffixed_stem if index == 1 else f"{suffixed_stem}-{index}"
+                rel_path = f"{self.clippings_subdir}/{stem}.md"
+                if os.path.lexists(self.vault_root / rel_path) or os.path.lexists(resources / stem):
+                    continue
+                if not conn.execute(
+                    "SELECT 1 FROM articles WHERE relative_path = ? COLLATE NOCASE", (rel_path,)
+                ).fetchone():
+                    return rel_path, stem
 
-    def _download_images_and_rewrite_body(
+    def _read_owned_markdown(
+        self, relative_path: str, norm_url: str, *, digest: str | None = None
+    ) -> str | None:
+        path = self.vault_root / relative_path
+        clippings = (self.vault_root / self.clippings_subdir).resolve()
+        if path.is_symlink() or path.parent.resolve() != clippings:
+            return None
+        try:
+            data = path.read_bytes()
+            text = data.decode("utf-8")
+        except (OSError, UnicodeError):
+            return None
+        if digest and hashlib.sha256(data).hexdigest() != digest:
+            return None
+        parsed = parse_markdown_document(text)
+        source = str(parsed.fields.get("source") or "")
+        return text if parsed.frontmatter_valid and normalize_url(source) == norm_url else None
+
+    def _download_images(
         self,
-        body: str,
         stem: str,
         images: list[ImageAsset],
-    ) -> tuple[str, list[str], list[str]]:
-        if not images:
-            return body, [], []
-
-        updated_body = body
-        saved_images: list[str] = []
+    ) -> tuple[dict[str, str], list[str]]:
+        saved_images: dict[str, str] = {}
         missing_images: list[str] = []
         res_dir = self.vault_root / self.clippings_subdir / "_resources" / stem
         res_dir_created = False
@@ -197,8 +198,12 @@ class ClippingWriter:
                     data, ext = self.image_fetcher(img.url)
                     ext = ext or _infer_image_ext(img.url, None, data)
                 digest = hashlib.md5(data).hexdigest()
+                if not re.fullmatch(r"[a-zA-Z0-9]+", ext):
+                    raise ValueError("invalid image extension")
                 filename = f"{digest}_MD5.{ext}"
                 if not res_dir_created:
+                    if res_dir.is_symlink() or res_dir.parent.is_symlink():
+                        raise ValueError("resource directory must be local to the clipping")
                     res_dir.mkdir(parents=True, exist_ok=True)
                     res_dir_created = True
                 target = res_dir / filename
@@ -206,21 +211,24 @@ class ClippingWriter:
                 tmp_target.write_bytes(data)
                 tmp_target.replace(target)
 
-                embed_rel = f"{self.clippings_subdir}/_resources/{stem}/{filename}"
-                embed_syntax = f"![[{embed_rel}]]"
-                # Replace markdown image syntax pointing to img.url with Obsidian embed
-                pattern = re.compile(r"!\[[^\]]*\]\(" + re.escape(img.url) + r"\)")
-                if pattern.search(updated_body):
-                    updated_body = pattern.sub(embed_syntax, updated_body)
-                elif img.url in updated_body:
-                    updated_body = updated_body.replace(img.url, embed_syntax)
-                else:
-                    updated_body = updated_body.rstrip("\n") + f"\n\n{embed_syntax}\n"
-                saved_images.append(embed_rel)
+                saved_images[img.url] = f"{self.clippings_subdir}/_resources/{stem}/{filename}"
             except Exception:
                 missing_images.append(img.url)
 
-        return updated_body, saved_images, missing_images
+        return saved_images, missing_images
+
+    @staticmethod
+    def _rewrite_image_links(body: str, images: dict[str, str], *, append_missing: bool) -> str:
+        for url, relative_path in images.items():
+            embed = f"![[{relative_path}]]"
+            pattern = re.compile(r"!\[[^\]]*\]\(" + re.escape(url) + r"\)")
+            body, matches = pattern.subn(lambda _: embed, body)
+            if append_missing and not matches:
+                if url in body:
+                    body = body.replace(url, embed)
+                else:
+                    body = body.rstrip("\n") + f"\n\n{embed}\n"
+        return body
 
     def save(
         self,
@@ -245,48 +253,29 @@ class ClippingWriter:
             else (trace_id or "")
         )
 
-        lock_key = hashlib.sha1(norm_url.encode("utf-8")).hexdigest()
-        thread_lock = self._get_thread_lock(lock_key)
-        lock_file_path = self._lock_dir() / f"clip-{lock_key}.lock"
-
-        with thread_lock:
-            with open(lock_file_path, "w", encoding="utf-8") as lock_fh:
-                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
-                try:
-                    result = self._save_locked(
-                        payload,
-                        norm_url,
-                        _simulate_crash_before_db_commit=_simulate_crash_before_db_commit,
-                    )
-                    if self.logger:
-                        self.logger.end_operation(
-                            "writer",
-                            "save_clipping",
-                            trace_id=tid,
-                            status="success",
-                            duration_ms=int((time.monotonic() - t0) * 1000),
-                            fields={
-                                "articleId": result.article_id,
-                                "isDuplicate": result.is_duplicate,
-                                "missingImageCount": len(result.missing_images),
-                                "recovered": result.recovered_from_journal,
-                            },
-                        )
-                    return result
-                except Exception as exc:
-                    if self.logger:
-                        self.logger.end_operation(
-                            "writer",
-                            "save_clipping",
-                            trace_id=tid,
-                            status="error",
-                            duration_ms=int((time.monotonic() - t0) * 1000),
-                            error_code="CLIP_SAVE_FAILED",
-                            message=str(exc),
-                        )
-                    raise
-                finally:
-                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        try:
+            with self._vault_write_lock():
+                result = self._save_locked(payload, norm_url, _simulate_crash_before_db_commit=_simulate_crash_before_db_commit)
+        except Exception as exc:
+            if self.logger:
+                self.logger.end_operation(
+                    "writer", "save_clipping", trace_id=tid, status="error",
+                    duration_ms=int((time.monotonic() - t0) * 1000),
+                    error_code="CLIP_SAVE_FAILED", message=str(exc),
+                )
+            raise
+        if self.logger:
+            self.logger.end_operation(
+                "writer", "save_clipping", trace_id=tid, status="success",
+                duration_ms=int((time.monotonic() - t0) * 1000),
+                fields={
+                    "articleId": result.article_id,
+                    "isDuplicate": result.is_duplicate,
+                    "missingImageCount": len(result.missing_images),
+                    "recovered": result.recovered_from_journal,
+                },
+            )
+        return result
 
     def _save_locked(
         self,
@@ -304,7 +293,7 @@ class ClippingWriter:
             ).fetchone()
             if existing is not None:
                 abs_path = self.vault_root / existing["relative_path"]
-                if abs_path.exists():
+                if self._read_owned_markdown(existing["relative_path"], norm_url) is not None:
                     return SaveResult(
                         article_id=existing["id"],
                         relative_path=existing["relative_path"],
@@ -324,35 +313,37 @@ class ClippingWriter:
                 (norm_url,),
             ).fetchone()
 
-        recovered = False
+        recovered_text = None
         if pending_op is not None and pending_op["target_path"]:
-            target_rel = pending_op["target_path"]
-            target_abs = self.vault_root / target_rel
-            if target_abs.exists():
-                op_id = pending_op["op_id"]
-                recovered = True
-                md_text = target_abs.read_text(encoding="utf-8")
-                parsed = parse_markdown_document(md_text)
-                op_payload = json.loads(pending_op["payload_json"] or "{}")
-                missing_images = list(op_payload.get("missing_images", []))
-                saved_images = list(op_payload.get("saved_images", []))
-                fields = parsed.fields
-                created_date = str(fields.get("created") or payload.created_date or dt.date.today().isoformat())
-                tags_list = fields.get("tags") if isinstance(fields.get("tags"), list) else []
-            else:
-                op_id = f"op-{uuid.uuid4().hex[:12]}"
-                target_rel, stem = self._choose_relative_path(payload.title, norm_url)
-                target_abs = self.vault_root / target_rel
-                md_text, fields, created_date, tags_list, saved_images, missing_images = self._prepare_and_write_file(
-                    op_id, payload, norm_url, target_rel, stem, now
+            op_payload = json.loads(pending_op["payload_json"] or "{}")
+            digest = op_payload.get("content_hash")
+            if digest or pending_op["state"] == "file_written":
+                recovered_text = self._read_owned_markdown(
+                    pending_op["target_path"], norm_url, digest=digest
                 )
+        recovered = recovered_text is not None
+        if recovered:
+            md_text = recovered_text
+            op_id = pending_op["op_id"]
+            target_rel = pending_op["target_path"]
+            missing_images = list(op_payload.get("missing_images", []))
+            saved_images = list(op_payload.get("saved_images", []))
+            fields = parse_markdown_document(md_text).fields
+            created_date = str(fields.get("created") or payload.created_date or dt.date.today().isoformat())
+            tags_list = fields.get("tags") if isinstance(fields.get("tags"), list) else []
         else:
+            if pending_op is not None:
+                with self.db.connect() as conn:
+                    conn.execute(
+                        "UPDATE operation_journal SET state = 'failed', error_code = ?, updated_at_utc = ? WHERE op_id = ?",
+                        ("CLIP_RECOVERY_TARGET_UNVERIFIED", now, pending_op["op_id"]),
+                    )
             op_id = f"op-{uuid.uuid4().hex[:12]}"
             target_rel, stem = self._choose_relative_path(payload.title, norm_url)
-            target_abs = self.vault_root / target_rel
             md_text, fields, created_date, tags_list, saved_images, missing_images = self._prepare_and_write_file(
                 op_id, payload, norm_url, target_rel, stem, now
             )
+        target_abs = self.vault_root / target_rel
 
         if _simulate_crash_before_db_commit:
             raise RuntimeError("simulated crash after file_written before db_committed")
@@ -475,9 +466,9 @@ class ClippingWriter:
                 (op_id, norm_url, target_rel, now, now),
             )
 
-        rewritten_body, saved_images, missing_images = self._download_images_and_rewrite_body(
-            payload.body_markdown, stem, payload.images
-        )
+        downloaded, missing_images = self._download_images(stem, payload.images)
+        rewritten_body = self._rewrite_image_links(payload.body_markdown, downloaded, append_missing=True)
+        saved_images = list(downloaded.values())
         created_date = payload.created_date or dt.date.today().isoformat()
 
         deduped_tags: list[str] = ["clippings"]
@@ -501,23 +492,33 @@ class ClippingWriter:
         md_text = render_markdown_document(fields, rewritten_body)
 
         target_abs = self.vault_root / target_rel
-        target_abs.parent.mkdir(parents=True, exist_ok=True)
+        operation_payload = {
+            "saved_images": saved_images,
+            "missing_images": missing_images,
+            "content_hash": hashlib.sha256(md_text.encode("utf-8")).hexdigest(),
+        }
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE operation_journal SET payload_json = ?, updated_at_utc = ? WHERE op_id = ?",
+                (json.dumps(operation_payload, ensure_ascii=False), utc_now_iso(), op_id),
+            )
+
         tmp_md = target_abs.with_name(f".{target_abs.name}.{uuid.uuid4().hex[:6]}.tmp")
-        tmp_md.write_text(md_text, encoding="utf-8")
-        tmp_md.replace(target_abs)
+        try:
+            tmp_md.write_text(md_text, encoding="utf-8")
+            # Publish the complete file without replacing a note created outside Scout.
+            os.link(tmp_md, target_abs)
+        finally:
+            tmp_md.unlink(missing_ok=True)
 
         with self.db.connect() as conn:
             conn.execute(
                 """
                 UPDATE operation_journal
-                SET state = 'file_written', payload_json = ?, updated_at_utc = ?
+                SET state = 'file_written', updated_at_utc = ?
                 WHERE op_id = ?
                 """,
                 (
-                    json.dumps(
-                        {"saved_images": saved_images, "missing_images": missing_images},
-                        ensure_ascii=False,
-                    ),
                     utc_now_iso(),
                     op_id,
                 ),
@@ -526,6 +527,10 @@ class ClippingWriter:
         return md_text, fields, created_date, deduped_tags, saved_images, missing_images
 
     def retry_missing_images(self, article_id: str) -> SaveResult:
+        with self._vault_write_lock():
+            return self._retry_missing_images_locked(article_id)
+
+    def _retry_missing_images_locked(self, article_id: str) -> SaveResult:
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM articles WHERE id = ?", (article_id,)).fetchone()
             if row is None:
@@ -547,15 +552,28 @@ class ClippingWriter:
             )
 
         stem = Path(rel_path).stem
-        raw_text = abs_path.read_text(encoding="utf-8")
-        parsed = parse_markdown_document(raw_text)
+        norm_url = row["normalized_url"]
+        if not norm_url or self._read_owned_markdown(rel_path, norm_url) is None:
+            raise ValueError("clipping file no longer matches its indexed source")
         assets = [ImageAsset(url=u) for u in missing]
-        new_body, saved_imgs, still_missing = self._download_images_and_rewrite_body(parsed.body, stem, assets)
-        new_text = render_markdown_document(parsed.fields, new_body, key_order=list(parsed.fields.keys()))
-
-        tmp_md = abs_path.with_name(f".{abs_path.name}.{uuid.uuid4().hex[:6]}.tmp")
-        tmp_md.write_text(new_text, encoding="utf-8")
-        tmp_md.replace(abs_path)
+        downloaded, still_missing = self._download_images(stem, assets)
+        latest = self._read_owned_markdown(rel_path, norm_url)
+        if latest is None:
+            raise ValueError("clipping file changed source during image download")
+        lines = latest.splitlines(keepends=True)
+        delimiter = next(i for i, line in enumerate(lines[1:], 1) if line.strip() == "---")
+        prefix = "".join(lines[: delimiter + 1])
+        body = "".join(lines[delimiter + 1 :])
+        new_text = prefix + self._rewrite_image_links(body, downloaded, append_missing=False)
+        if new_text != latest:
+            tmp_md = abs_path.with_name(f".{abs_path.name}.{uuid.uuid4().hex[:6]}.tmp")
+            try:
+                tmp_md.write_text(new_text, encoding="utf-8")
+                if self._read_owned_markdown(rel_path, norm_url) != latest:
+                    raise ValueError("clipping file was edited during image retry")
+                tmp_md.replace(abs_path)
+            finally:
+                tmp_md.unlink(missing_ok=True)
 
         content_hash = hashlib.sha256(new_text.encode("utf-8")).hexdigest()
         now = utc_now_iso()
@@ -574,7 +592,7 @@ class ClippingWriter:
             relative_path=rel_path,
             absolute_path=str(abs_path),
             obsidian_uri=self._build_obsidian_uri(rel_path),
-            saved_images=saved_imgs,
+            saved_images=list(downloaded.values()),
             missing_images=still_missing,
         )
 

@@ -1,5 +1,6 @@
 import concurrent.futures
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -145,6 +146,96 @@ class TestS02ClippingWriter(unittest.TestCase):
             text2 = (vault / r1.relative_path).read_text(encoding="utf-8")
             self.assertIn("![[Clippings/_resources/缺图补图测试/", text2)
             self.assertNotIn("https://cdn.example.org/chart.png", text2)
+
+    def test_concurrent_same_title_keeps_both_articles_and_assets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            first_fetch = threading.Event()
+            second_fetch = threading.Event()
+            second_started = threading.Event()
+
+            def fetch(url: str) -> tuple[bytes, str]:
+                if url.endswith("/1"):
+                    first_fetch.set()
+                    self.assertTrue(second_started.wait(3))
+                    second_fetch.wait(0.5)
+                else:
+                    second_fetch.set()
+                return url.encode(), "png"
+
+            def save(number: int):
+                image = f"https://cdn.example.org/{number}"
+                if number == 2:
+                    second_started.set()
+                return ClippingWriter(db, vault, image_fetcher=fetch).save(
+                    ClippingPayload("同名剪藏", f"https://example.org/{number}", f"正文 {number}", images=[ImageAsset(image)])
+                )
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(save, 1)
+                self.assertTrue(first_fetch.wait(3))
+                second = pool.submit(save, 2)
+                results = [first.result(5), second.result(5)]
+
+            self.assertNotEqual(results[0].relative_path, results[1].relative_path)
+            for number, result in enumerate(results, 1):
+                self.assertIn(f"正文 {number}", (vault / result.relative_path).read_text(encoding="utf-8"))
+                self.assertEqual(Path(result.saved_images[0]).parent.name, Path(result.relative_path).stem)
+                self.assertEqual((vault / result.saved_images[0]).read_bytes(), f"https://cdn.example.org/{number}".encode())
+
+    def test_recovery_preserves_a_replacement_file_and_suffixed_collision(self) -> None:
+        from core.frontmatter import stable_url_suffix
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            writer = ClippingWriter(db, vault)
+            payload = ClippingPayload("中断", "https://example.org/interrupted", "Scout 原文")
+            with self.assertRaises(RuntimeError):
+                writer.save(payload, _simulate_crash_before_db_commit=True)
+            clipping = vault / "Clippings" / "中断.md"
+            replacement = '---\nsource: "https://example.org/replacement"\n---\n我的笔记\n'
+            clipping.write_text(replacement, encoding="utf-8")
+            collision = clipping.with_stem(f"中断-{stable_url_suffix(payload.source_url)}")
+            collision.write_text("保留这篇同名笔记", encoding="utf-8")
+
+            result = writer.save(payload)
+
+            self.assertFalse(result.recovered_from_journal)
+            self.assertEqual(clipping.read_text(encoding="utf-8"), replacement)
+            self.assertEqual(collision.read_text(encoding="utf-8"), "保留这篇同名笔记")
+            self.assertIn("Scout 原文", (vault / result.relative_path).read_text(encoding="utf-8"))
+
+    def test_image_retry_preserves_frontmatter_and_edits_during_download(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            source = "https://example.org/edit"
+            image = "https://cdn.example.org/plan.png"
+            result = ClippingWriter(db, vault, image_fetcher=lambda url: (_ for _ in ()).throw(OSError())).save(
+                ClippingPayload("编辑测试", source, f"![图]({image})", images=[ImageAsset(image)])
+            )
+            path = vault / result.relative_path
+            header = f'---\nsource: "{source}"\n# comment\nmetadata:\n  nested: true\n---\n'
+            path.write_text(header + f"![图]({image})\n", encoding="utf-8")
+
+            def fetch(url: str) -> tuple[bytes, str]:
+                path.write_text(header + f"我的批注\n\n![图]({image})\n\n", encoding="utf-8")
+                return TINY_PNG_BYTES, "png"
+
+            writer = ClippingWriter(db, vault, image_fetcher=fetch)
+            writer.retry_missing_images(result.article_id)
+            text = path.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith(header + "我的批注\n\n![["))
+            self.assertTrue(text.endswith("]]\n\n"))
+            self.assertNotIn(image, text)
 
     def test_concurrent_duplicate_save_and_crash_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
