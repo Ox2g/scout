@@ -14,16 +14,16 @@ from pathlib import Path
 from typing import Any, Callable, TextIO
 from zoneinfo import ZoneInfo
 
-_SENSITIVE_KEY_RE = re.compile(
-    r"(api[_-]?key|token|authorization|bearer|cookie|password|passwd|password_hash|secret|session_secret|encryption_key|dsn|credential)",
-    re.IGNORECASE,
-)
+_SENSITIVE_KEYS = r"api[_-]?key|token|authorization|bearer|cookie|password|passwd|secret|encryption[_-]?key|dsn|credential"
+_SENSITIVE_KEY_RE = re.compile(_SENSITIVE_KEYS, re.IGNORECASE)
 
-_SENSITIVE_VALUE_PATTERNS = [
-    re.compile(r"(Bearer\s+)[^\s,;\"']+", re.IGNORECASE),
-    re.compile(r"((?:password|passwd|token|api[_-]?key|secret|cookie)\s*[=:]\s*)[^\s,;\"']+", re.IGNORECASE),
-    re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:\s/@]+:)[^@\s/]+(@)"),
-]
+_SECRET_ASSIGNMENT_RE = re.compile(
+    rf"""(?<![\w-])(?P<prefix>["']?[\w-]*(?:{_SENSITIVE_KEYS})[\w-]*["']?\s*[=:]\s*)"""
+    r"""(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|(?:Bearer\s+)?[^\s,;&"'<>]+)""",
+    re.IGNORECASE | re.DOTALL,
+)
+_BEARER_RE = re.compile(r"(Bearer\s+)[^\s,;\"']+", re.IGNORECASE)
+_URI_CREDENTIAL_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:\s/@]+:)[^@\s/]+(@)")
 
 _LOG_FILE_RE = re.compile(r"^app-(\d{4}-\d{2}-\d{2})\.log$")
 
@@ -40,11 +40,9 @@ def utc_now_iso(now: dt.datetime | None = None) -> str:
 
 
 def _redact_string(value: str) -> str:
-    result = value
-    result = _SENSITIVE_VALUE_PATTERNS[0].sub(r"\1[REDACTED]", result)
-    result = _SENSITIVE_VALUE_PATTERNS[1].sub(r"\1[REDACTED]", result)
-    result = _SENSITIVE_VALUE_PATTERNS[2].sub(r"\1[REDACTED]\2", result)
-    return result
+    value = _SECRET_ASSIGNMENT_RE.sub(r"\g<prefix>[REDACTED]", value)
+    value = _BEARER_RE.sub(r"\1[REDACTED]", value)
+    return _URI_CREDENTIAL_RE.sub(r"\1[REDACTED]\2", value)
 
 
 def redact_value(value: Any) -> Any:
@@ -112,7 +110,7 @@ class ScoutLogger:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             self._cleanup_if_needed(self._partition_date(self._current_utc()))
         except Exception as exc:
-            self._emit_stderr_error(f"init failed: {exc}")
+            self._emit_stderr_error(f"init failed ({type(exc).__name__})")
 
     def _cleanup_if_needed(self, current_day: dt.date) -> None:
         if self._last_cleanup_date == current_day:
@@ -135,7 +133,7 @@ class ScoutLogger:
                 if file_date < cutoff:
                     entry.unlink(missing_ok=True)
         except Exception as exc:
-            self._emit_stderr_error(f"cleanup failed: {exc}")
+            self._emit_stderr_error(f"cleanup failed ({type(exc).__name__})")
 
     def resolve_trace_id(self, trace_id: str | None = None) -> str:
         if trace_id and trace_id.strip():
@@ -157,28 +155,27 @@ class ScoutLogger:
         fields: dict[str, Any] | None = None,
     ) -> str:
         resolved_trace_id = self.resolve_trace_id(trace_id)
-        now_utc = self._current_utc()
-        partition_day = self._partition_date(now_utc)
-        resolved_level = level or ("ERROR" if status in ("error", "timeout") else "INFO")
-        record: dict[str, Any] = {
-            "timestamp": now_utc.isoformat(),
-            "level": resolved_level,
-            "traceId": resolved_trace_id,
-            "module": module,
-            "operation": operation,
-            "status": status,
-            "message": _redact_string(message),
-        }
-        if duration_ms is not None:
-            record["durationMs"] = max(0, int(duration_ms))
-        if error_code is not None:
-            record["errorCode"] = error_code
-        if fields:
-            record["fields"] = redact_value(fields)
-
-        line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
-        target_file = self.log_dir / f"app-{partition_day.isoformat()}.log"
         try:
+            now_utc = self._current_utc()
+            partition_day = self._partition_date(now_utc)
+            record: dict[str, Any] = {
+                "timestamp": now_utc.isoformat(),
+                "level": level or ("ERROR" if status in ("error", "timeout") else "INFO"),
+                "traceId": resolved_trace_id,
+                "module": module,
+                "operation": operation,
+                "status": status,
+                "message": _redact_string(message),
+            }
+            if duration_ms is not None:
+                record["durationMs"] = max(0, int(duration_ms))
+            if error_code is not None:
+                record["errorCode"] = error_code
+            if fields:
+                record["fields"] = redact_value(fields)
+
+            line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+            target_file = self.log_dir / f"app-{partition_day.isoformat()}.log"
             with self._lock:
                 self._cleanup_if_needed(partition_day)
                 self.log_dir.mkdir(parents=True, exist_ok=True)
@@ -190,7 +187,7 @@ class ScoutLogger:
                     finally:
                         fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
         except Exception as exc:
-            self._emit_stderr_error(f"write failed: {exc}")
+            self._emit_stderr_error(f"record failed ({type(exc).__name__})")
         return resolved_trace_id
 
     def start_operation(

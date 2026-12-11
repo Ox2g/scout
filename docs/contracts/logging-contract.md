@@ -29,7 +29,8 @@
 
 - 序列化前递归脱敏所有包含以下敏感键名模式的字段（不区分大小写）及字符串内的凭据模式：`api_key`、`apikey`、`token`、`authorization`、`bearer`、`cookie`、`password`、`passwd`、`password_hash`、`secret`、`session_secret`、`encryption_key`、`dsn`、`credential`。
 - 正文内容不写入普通日志，仅记录 ID、路径、字节数、hash 或摘要统计。
-- 单次日志写入失败不得中断或改变主业务返回值；仅向 `stderr` 输出一条最小错误提示且避免递归调用 logger。初始化目录不可写时降级为 stderr 告警并继续执行 CLI。
+- 引号内的凭据值同样脱敏，包括带空格或转义引号的字符串。
+- 日志序列化或写入失败时跳过该条记录，保留原 trace ID 和业务返回值。stderr 只报告故障阶段与异常类型。初始化目录不可写时使用相同降级方式。
 
 ## 测试入口
 

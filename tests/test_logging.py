@@ -88,6 +88,29 @@ class TestLoggingContract(unittest.TestCase):
         self.assertNotIn("xyz987", redacted["error"])
         self.assertNotIn("hunter2", redacted["error"])
 
+    def test_quoted_secret_is_redacted_in_records_and_messages(self) -> None:
+        text = """failed password='fixture with spaces' and "api_key": """ + json.dumps('fixture with "quotes"')
+        with tempfile.TemporaryDirectory() as tmp:
+            stderr = io.StringIO()
+            logger = ScoutLogger(log_dir=tmp, stderr=stderr)
+            logger.log("cli", "clip", "error", text, fields={"detail": text})
+            record = json.loads(next(Path(tmp).glob("app-*.log")).read_text(encoding="utf-8"))
+            for value in (record["message"], record["fields"]["detail"]):
+                self.assertNotIn("fixture", value)
+                self.assertEqual(value.count("[REDACTED]"), 2)
+            self.assertEqual(stderr.getvalue(), "")
+
+    def test_serialization_failure_preserves_trace_and_following_log(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stderr = io.StringIO()
+            logger = ScoutLogger(log_dir=tmp, stderr=stderr)
+            trace = logger.start_operation("cli", "clip", trace_id="synthetic-trace", fields={"date": dt.date(2026, 12, 12)})
+            self.assertEqual(trace, "synthetic-trace")
+            self.assertIn("scout-log-error", stderr.getvalue())
+            logger.end_operation("cli", "clip", trace_id=trace, status="success", duration_ms=1)
+            record = json.loads(next(Path(tmp).glob("app-*.log")).read_text(encoding="utf-8"))
+            self.assertEqual(record["traceId"], trace)
+
     def test_concurrent_jsonl_integrity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log_dir = Path(tmp) / "logs" / "app"
