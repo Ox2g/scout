@@ -5,6 +5,7 @@ from pathlib import Path
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
 from core.recommender import RecommendationService
+from core.sources import extract_x_content
 from tests.fixtures.synthetic_vault import TINY_PNG_BYTES
 
 WECHAT_READABLE_HTML = """<!DOCTYPE html>
@@ -48,7 +49,7 @@ X_SHORT_STATUS_HTML = """<!DOCTYPE html>
       <div data-testid="User-Name"><span>Ada Engineer</span><span>@ada_dev</span></div>
       <div data-testid="tweetText">刚刚完成 Agent 评测框架的回归基准，错误恢复率从 61% 提升到 89%。</div>
       <div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/bench_result.png" alt="bench"></div>
-      <time datetime="2026-12-11T02:00:00.000Z">Dec 11, 2026</time>
+      <a href="/ada_dev/status/1900000000000000099"><time datetime="2026-12-11T02:00:00.000Z">Dec 11, 2026</time></a>
     </article>
     <article data-testid="tweet" data-is-reply="true">
       <div data-testid="User-Name"><span>Random Commenter</span><span>@commenter</span></div>
@@ -92,6 +93,7 @@ X_PREVIEW_CARD_ONLY_HTML = """<!DOCTYPE html>
   <main>
     <article data-testid="tweet" data-primary="true">
       <div data-testid="User-Name"><span>@architect_x</span></div>
+      <a href="/architect_x/status/1900000000000000100"><time datetime="2026-12-11">Dec 11</time></a>
       <div data-testid="tweetText">写了一篇关于 Agent 长期记忆架构的长文，点卡片看全文。</div>
       <div data-testid="article-preview-card">
         <h3>Agent 长期记忆架构万字长文</h3>
@@ -106,6 +108,51 @@ X_PREVIEW_CARD_ONLY_HTML = """<!DOCTYPE html>
 
 
 class TestS05AndS06Sources(unittest.TestCase):
+    def test_x_selects_verified_permalink_and_ignores_quotes(self) -> None:
+        page = """
+          <article data-testid="tweet"><a href="/other/status/222"><time>Dec 11</time></a>
+            <div data-testid="tweetText">无关帖子</div>
+          </article>
+          <article data-testid="tweet">
+            <a href="/i/web/status/111"><time datetime="2026-12-11">Dec 11</time></a>
+            <div data-testid="tweetText">目标正文</div>
+            <div data-testid="quoteTweet">
+              <a href="/quoted/status/333"><time>Dec 11</time></a>
+              <div data-testid="tweetText">引用帖子</div>
+            </div>
+          </article>
+          <article data-testid="tweet" data-is-reply="true">
+            <a href="/target/status/111"><time>Dec 11</time></a>
+            <div data-testid="tweetText">无关回复</div>
+          </article>
+        """
+        result = extract_x_content("https://x.com/target/status/111", page)
+        self.assertIsNone(result.blocked_reason)
+        self.assertEqual(result.body_markdown, "目标正文")
+        self.assertEqual(result.published_date, "2026-12-11")
+        quoted = extract_x_content("https://x.com/quoted/status/333", page)
+        self.assertIn("x_status_identity_unverified", quoted.blocked_reason or "")
+
+    def test_x_leaves_unverified_or_duplicate_candidates_pending(self) -> None:
+        url = "https://x.com/target/status/111"
+        unverified = """
+          <article data-testid="tweet" data-primary="true">
+            <div data-testid="tweetText">含有一个外站链接
+              <a href="https://x.com.example.org/target/status/111"><time>Dec 11</time></a>
+            </div>
+          </article>
+        """
+        matched = """
+          <article data-testid="tweet" data-tweet-id="111">
+            <div data-testid="tweetText">同一个身份</div>
+          </article>
+        """
+        for page in [unverified, matched * 2]:
+            with self.subTest(page=page):
+                result = extract_x_content(url, page)
+                self.assertIn("x_status_identity_unverified", result.blocked_reason or "")
+                self.assertEqual(result.body_markdown, "")
+
     def test_s05_wechat_readable_and_blocked_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

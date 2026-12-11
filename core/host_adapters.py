@@ -44,7 +44,7 @@ HOST_SPEC: dict[str, dict[str, Any]] = {
 _SYNTHETIC_CHECK_HTML = {
     "webpage": "<article><h1>宿主统一入口验证页</h1><p>验证普通网页通过统一本地入口写入 Obsidian 与 SQLite，包含 100% 实测校验。</p></article>",
     "wechat": '<html><body><h1 id="activity-name">公众号宿主验证样本</h1><a id="js_name">测试号</a><div id="js_content"><p>用于核对统一入口对公众号 DOM 的提取与写入。</p></div></body></html>',
-    "x_status": '<html><body><article data-testid="tweet"><div data-testid="User-Name">@verify_bot</div><div data-testid="tweetText">用于验证 X 短帖在统一入口的保存与去重。</div></article></body></html>',
+    "x_status": '<html><body><article data-testid="tweet" data-tweet-id="1900000000000000{idx}"><div data-testid="User-Name">@verify_bot</div><div data-testid="tweetText">用于验证 X 短帖在统一入口的保存与去重。</div></article></body></html>',
     "x_article": '<html><body><div data-testid="twitterArticleReadView"><h1>X长文宿主验证样本</h1><div data-testid="User-Name">@verify_bot</div><p>验证完整展开的 X 长文正文可通过统一入口保存。</p></div></body></html>',
 }
 
@@ -136,7 +136,7 @@ def verify_all_hosts(
 
         for src in SOURCE_KINDS:
             html_file = html_dir / f"{src}.html"
-            html_file.write_text(_SYNTHETIC_CHECK_HTML[src], encoding="utf-8")
+            html_file.write_text(_SYNTHETIC_CHECK_HTML[src].format(idx=idx), encoding="utf-8")
             url = _SYNTHETIC_CHECK_URL[src].format(host=host, mid=100 + idx, idx=idx)
 
             # Execute actual unified CLI entry in isolated temp directory

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import html
 import re
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
 from core.extractor import ExtractedDocument, _CleanMarkdownHTMLParser
+from core.frontmatter import X_HOSTS, split_http_url
 from core.writer import ImageAsset
 
 _WECHAT_BLOCKED_MARKERS = [
@@ -99,131 +101,104 @@ def extract_wechat_article(url: str, raw_html: str) -> ExtractedDocument:
 _VOID_HTML_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
 
+@dataclass
+class _XStatus:
+    ids: set[str] = field(default_factory=set)
+    user_chunks: list[str] = field(default_factory=list)
+    text_chunks: list[str] = field(default_factory=list)
+    images: dict[str, ImageAsset] = field(default_factory=dict)
+    published_date: str | None = None
+    has_article_preview_card: bool = False
+    preview_article_url: str | None = None
+
+
+def _x_status_id(url: str) -> str | None:
+    parts = split_http_url(url)
+    if parts is None or parts.hostname not in X_HOSTS:
+        return None
+    match = re.fullmatch(r"/(?:[A-Za-z0-9_]+|i/web)/status/([0-9]+)(?:/(?:photo|video)/[0-9]+)?/?", parts.path)
+    return match.group(1) if match else None
+
+
 class _XPrimaryStatusParser(HTMLParser):
-    """Extracts only the primary X post, excluding replies and recommendations."""
+    """Collects identity and content from each top-level, non-reply tweet."""
 
     def __init__(self, base_url: str) -> None:
         super().__init__(convert_charrefs=True)
         self.base_url = base_url
-        self.found_primary = False
-        self._in_primary = False
-        self._primary_depth = 0
-        self._in_user = False
-        self._user_depth = 0
-        self._in_text = False
-        self._text_depth = 0
-        self._in_photo = False
-        self._photo_depth = 0
-
-        self.user_chunks: list[str] = []
-        self.text_chunks: list[str] = []
-        self.images: list[ImageAsset] = []
-        self.published_date: str | None = None
-        self.has_article_preview_card = False
-        self.preview_article_url: str | None = None
-        self._in_preview_card = False
-        self._preview_depth = 0
+        self.candidates: list[_XStatus] = []
+        self._candidate: _XStatus | None = None
+        self._frames: list[tuple[str, str, str]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        tag = tag.lower()
-        d = {k.lower(): (v or "") for k, v in attrs}
+        d = {key: value or "" for key, value in attrs}
         testid = d.get("data-testid", "")
-        is_void = tag in _VOID_HTML_TAGS
-
-        if tag == "article" and testid == "tweet":
-            is_reply = d.get("data-is-reply", "").lower() == "true"
-            if not self.found_primary and not is_reply:
-                self.found_primary = True
-                self._in_primary = True
-                self._primary_depth = 1
+        href = d.get("href", "")
+        is_tweet = tag == "article" and testid == "tweet"
+        if not self._frames:
+            if not is_tweet:
                 return
-            elif self._in_primary and not is_void:
-                self._primary_depth += 1
-                return
+            self._frames.append((tag, "", ""))
+            if d.get("data-is-reply", "").lower() != "true":
+                self._candidate = _XStatus()
+                status_id = d.get("data-tweet-id", "")
+                if re.fullmatch(r"[0-9]+", status_id):
+                    self._candidate.ids.add(status_id)
             return
 
-        if not self._in_primary:
+        candidate = self._candidate
+        section = testid
+        if is_tweet or testid == "quoteTweet":
+            section = "excluded"
+        elif testid in {"article-preview-card", "card.wrapper"} or "article-preview" in d.get("class", "").lower():
+            section = "article-preview"
+        if tag not in _VOID_HTML_TAGS:
+            self._frames.append((tag, section, href))
+        scopes = {frame[1] for frame in self._frames}
+        if candidate is None or "excluded" in scopes:
+            return
+        if "article-preview" in scopes:
+            candidate.has_article_preview_card = True
+            path = split_http_url(urljoin(self.base_url, href))
+            if tag == "a" and path and path.hostname in X_HOSTS and (
+                "/article/" in path.path or "/i/articles/" in path.path
+            ):
+                candidate.preview_article_url = urljoin(self.base_url, href)
             return
 
-        if tag == "img" and self._in_photo:
-            src = d.get("src", "").strip()
-            if src and not src.startswith("data:"):
-                abs_src = urljoin(self.base_url, src)
-                if all(i.url != abs_src for i in self.images):
-                    self.images.append(ImageAsset(url=abs_src, alt=d.get("alt", "").strip()))
-
-        if is_void:
-            return
-
-        self._primary_depth += 1
-
-        if testid == "User-Name":
-            self._in_user = True
-            self._user_depth = 1
-        elif self._in_user:
-            self._user_depth += 1
-
-        if testid == "tweetText":
-            self._in_text = True
-            self._text_depth = 1
-        elif self._in_text:
-            self._text_depth += 1
-
-        if testid == "tweetPhoto":
-            self._in_photo = True
-            self._photo_depth = 1
-        elif self._in_photo:
-            self._photo_depth += 1
-
-        if testid in {"article-preview-card", "card.wrapper"} or "article-preview" in d.get("class", "").lower():
-            self.has_article_preview_card = True
-            self._in_preview_card = True
-            self._preview_depth = 1
-        elif self._in_preview_card:
-            self._preview_depth += 1
-
-        if tag == "a" and self._in_preview_card:
-            href = d.get("href", "")
-            if "/article/" in href or "/i/articles/" in href:
-                self.preview_article_url = urljoin(self.base_url, href)
-
-        if tag == "time" and not self.published_date:
-            dt_attr = d.get("datetime", "")
-            m = re.match(r"(\d{4}-\d{2}-\d{2})", dt_attr)
-            if m:
-                self.published_date = m.group(1)
+        if tag == "time" and "tweetText" not in scopes and "tweetPhoto" not in scopes:
+            permalink = next((link for name, _, link in reversed(self._frames) if name == "a" and link), "")
+            status_id = _x_status_id(urljoin(self.base_url, permalink)) if permalink else None
+            if status_id:
+                candidate.ids.add(status_id)
+                date = re.match(r"\d{4}-\d{2}-\d{2}", d.get("datetime", ""))
+                if date:
+                    candidate.published_date = date.group()
+        if tag == "img" and "tweetPhoto" in scopes and d.get("src"):
+            image_url = urljoin(self.base_url, d["src"].strip())
+            if split_http_url(image_url):
+                candidate.images.setdefault(image_url, ImageAsset(url=image_url, alt=d.get("alt", "").strip()))
 
     def handle_endtag(self, tag: str) -> None:
-        if not self._in_primary:
-            return
-        if self._in_user:
-            self._user_depth -= 1
-            if self._user_depth <= 0:
-                self._in_user = False
-        if self._in_text:
-            self._text_depth -= 1
-            if self._text_depth <= 0:
-                self._in_text = False
-        if self._in_photo:
-            self._photo_depth -= 1
-            if self._photo_depth <= 0:
-                self._in_photo = False
-        if self._in_preview_card:
-            self._preview_depth -= 1
-            if self._preview_depth <= 0:
-                self._in_preview_card = False
-
-        self._primary_depth -= 1
-        if self._primary_depth <= 0:
-            self._in_primary = False
+        for index in range(len(self._frames) - 1, -1, -1):
+            if self._frames[index][0] == tag:
+                del self._frames[index:]
+                if not self._frames:
+                    if self._candidate is not None:
+                        self.candidates.append(self._candidate)
+                    self._candidate = None
+                break
 
     def handle_data(self, data: str) -> None:
-        if not self._in_primary:
+        if self._candidate is None:
             return
-        if self._in_user:
-            self.user_chunks.append(data)
-        if self._in_text:
-            self.text_chunks.append(data)
+        scopes = {frame[1] for frame in self._frames}
+        if scopes.intersection({"excluded", "article-preview"}):
+            return
+        if "User-Name" in scopes:
+            self._candidate.user_chunks.append(data)
+        if "tweetText" in scopes:
+            self._candidate.text_chunks.append(data)
 
 
 def _extract_x_handle(url: str, user_text: str) -> str:
@@ -249,12 +224,9 @@ def extract_x_content(url: str, raw_html: str) -> ExtractedDocument:
         )
 
     # 1. Check for expanded full X Article container first
-    article_match = re.search(
-        r'(<div[^>]+data-testid=["\']twitterArticleReadView["\'][^>]*>[\s\S]*?</div>)(?=\s*<section|\s*</main|\s*</body>|$)',
-        raw_html,
-        re.IGNORECASE,
-    )
-    if article_match or "/article/" in url.lower() or "/i/articles/" in url.lower():
+    url_parts = split_http_url(url)
+    url_path = url_parts.path.lower() if url_parts else ""
+    if "/article/" in url_path or "/i/articles/" in url_path:
         if 'twitterArticleReadView' in raw_html or 'x-article-body' in raw_html:
             # Slice out the article block before replies/recommendations
             slice_html = raw_html
@@ -288,9 +260,21 @@ def extract_x_content(url: str, raw_html: str) -> ExtractedDocument:
     # 2. Primary X Status parsing
     status_parser = _XPrimaryStatusParser(base_url=url)
     status_parser.feed(raw_html)
+    status_parser.close()
+    requested_id = _x_status_id(url)
+    matches = [candidate for candidate in status_parser.candidates if requested_id and candidate.ids == {requested_id}]
+    if len(matches) != 1:
+        return ExtractedDocument(
+            title="X 状态未核实原帖",
+            source_url=url,
+            body_markdown="",
+            source_type="x_status",
+            blocked_reason="x_status_identity_unverified: 页面未提供唯一匹配的原帖，请在浏览器打开该状态后重试",
+        )
+    status = matches[0]
 
-    if status_parser.has_article_preview_card:
-        hint = f"（全文链接：{status_parser.preview_article_url}）" if status_parser.preview_article_url else ""
+    if status.has_article_preview_card:
+        hint = f"（全文链接：{status.preview_article_url}）" if status.preview_article_url else ""
         return ExtractedDocument(
             title="X 长文卡片预览（未取得全文）",
             source_url=url,
@@ -299,7 +283,7 @@ def extract_x_content(url: str, raw_html: str) -> ExtractedDocument:
             blocked_reason=f"x_article_preview_only: 仅获取到引导帖与卡片预览，未取得完整长文正文{hint}，请展开全文后重试",
         )
 
-    body_text = " ".join("".join(status_parser.text_chunks).split()).strip()
+    body_text = " ".join("".join(status.text_chunks).split()).strip()
     if not body_text:
         return ExtractedDocument(
             title="X 状态未取得正文",
@@ -309,7 +293,7 @@ def extract_x_content(url: str, raw_html: str) -> ExtractedDocument:
             blocked_reason="x_empty_status: 未在主帖中提取到正文，请确认页面在浏览器中已完整渲染",
         )
 
-    handle = _extract_x_handle(url, " ".join(status_parser.user_chunks))
+    handle = _extract_x_handle(url, " ".join(status.user_chunks))
     # Build readable title from author handle + first sentence/clause
     first_clause = re.split(r"[。！？.!\n]", body_text, maxsplit=1)[0].strip()
     if len(first_clause) > 36:
@@ -317,7 +301,7 @@ def extract_x_content(url: str, raw_html: str) -> ExtractedDocument:
     title = f"X状态-{handle}-{first_clause}"
 
     body_parts = [body_text]
-    for img in status_parser.images:
+    for img in status.images.values():
         body_parts.append(f"![{img.alt}]({img.url})")
     body_markdown = "\n\n".join(body_parts)
 
@@ -326,9 +310,9 @@ def extract_x_content(url: str, raw_html: str) -> ExtractedDocument:
         source_url=url,
         body_markdown=body_markdown,
         authors=[f"[[{handle}]]"],
-        published_date=status_parser.published_date,
+        published_date=status.published_date,
         description=first_clause,
-        images=status_parser.images,
+        images=list(status.images.values()),
         source_type="x_status",
     )
 
