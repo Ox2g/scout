@@ -102,7 +102,8 @@ class TaxonomyService:
         if not md_path.is_file():
             return
         try:
-            raw_text = md_path.read_text(encoding="utf-8")
+            original_bytes = md_path.read_bytes()
+            raw_text = original_bytes.decode("utf-8")
             parsed = parse_markdown_document(raw_text)
             if not parsed.has_frontmatter or not parsed.frontmatter_valid:
                 return
@@ -133,14 +134,20 @@ class TaxonomyService:
                 active_tags.insert(0, "clippings")
 
             updated_text = update_frontmatter_preserving_unknown(raw_text, {"tags": active_tags})
-            tmp_path = md_path.with_name(f".{md_path.name}.{uuid.uuid4().hex[:6]}.tmp")
-            tmp_path.write_text(updated_text, encoding="utf-8")
-            tmp_path.replace(md_path)
+            if updated_text != raw_text:
+                tmp_path = md_path.with_name(f".{md_path.name}.{uuid.uuid4().hex[:6]}.tmp")
+                try:
+                    tmp_path.write_bytes(updated_text.encode("utf-8"))
+                    if md_path.read_bytes() != original_bytes:
+                        return
+                    tmp_path.replace(md_path)
+                finally:
+                    tmp_path.unlink(missing_ok=True)
             conn.execute(
                 "UPDATE articles SET last_synced_tags_json = ?, updated_at_utc = ? WHERE id = ?",
                 (json.dumps(active_tags, ensure_ascii=False), now, article_id),
             )
-        except OSError:
+        except (OSError, UnicodeError):
             return
 
     def create_category(

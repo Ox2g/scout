@@ -305,14 +305,37 @@ def update_frontmatter_preserving_unknown(original_text: str, updates: dict[str,
     parsed = parse_markdown_document(original_text)
     if not parsed.frontmatter_valid:
         raise ValueError(f"cannot update malformed frontmatter: {parsed.error}")
-    merged = dict(parsed.fields)
-    for k, v in updates.items():
-        merged[k] = v
-    preserved_order = list(parsed.fields.keys())
-    for k in ("title", "source", "author", "published", "created", "description", "tags", "summary"):
-        if k in merged and k not in preserved_order:
-            preserved_order.append(k)
-    return render_markdown_document(merged, parsed.body, key_order=preserved_order)
+    if not updates:
+        return original_text
+    if not parsed.has_frontmatter:
+        return render_markdown_document(updates, "") + original_text
+
+    lines = original_text.splitlines(keepends=True)
+    end = len(parsed.raw_frontmatter_lines) + 1
+    newline = "\r\n" if lines[0].endswith("\r\n") else "\n"
+    result = [lines[0]]
+    pending = dict(updates)
+    index = 1
+    while index < end:
+        line = lines[index]
+        key, colon, _ = line.partition(":")
+        index += 1
+        if not colon or line[0].isspace() or line.startswith("#") or key.strip() not in updates:
+            result.append(line)
+            continue
+        key = key.strip()
+        if key in pending:
+            result.extend(entry + newline for entry in format_frontmatter_field(key, pending.pop(key)))
+        while index < end:
+            continuation = lines[index]
+            if continuation.lstrip().startswith("#") or not continuation.strip():
+                result.append(continuation)
+            elif not continuation[0].isspace():
+                break
+            index += 1
+    for key, value in pending.items():
+        result.extend(entry + newline for entry in format_frontmatter_field(key, value))
+    return "".join(result + lines[end:])
 
 
 def resolve_local_image_embed(

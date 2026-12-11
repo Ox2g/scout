@@ -10,6 +10,9 @@ from core.taxonomy import TaxonomyService
 from core.writer import ClippingPayload, ClippingWriter
 
 
+MANUAL_METADATA = "memo: 必须保留的备注\n# Obsidian 备注\nextra:\n  review:\n    - true\n    - 2026-12-12\n"
+
+
 class TestS08TaxonomyEvolution(unittest.TestCase):
     def _seed_articles(self, db: ScoutDatabase, vault: Path) -> dict[str, str]:
         tag_svc = TagSyncService(db)
@@ -48,8 +51,8 @@ class TestS08TaxonomyEvolution(unittest.TestCase):
         # Add a manual markdown tag & custom memo on a1 to test manual tag protection
         p1 = vault / a1.relative_path
         text1 = p1.read_text(encoding="utf-8")
-        text1 = text1.replace("  - 模型与推理\n", "  - 模型与推理\n  - 手工精选\nmemo: 必须保留的备注\n")
-        p1.write_text(text1, encoding="utf-8")
+        text1 = text1.replace("  - 模型与推理\n", "  - 模型与推理\n  - 手工精选\n" + MANUAL_METADATA)
+        p1.write_bytes((text1 + "\n\n手工批注。\n").replace("\n", "\r\n").encode("utf-8"))
         ClippingScanner(db=db, vault_root=vault, tag_sync_hook=tag_svc.sync_from_frontmatter).scan()
 
         return {"eval": a1.article_id, "dev": a2.article_id, "ambig": a3.article_id}
@@ -114,7 +117,12 @@ class TestS08TaxonomyEvolution(unittest.TestCase):
                 eval_rel = conn.execute("SELECT relative_path FROM articles WHERE id = ?", (ids["eval"],)).fetchone()["relative_path"]
             self.assertEqual(eval_tags["智能体评测"], "agent_auto")
             self.assertEqual(eval_tags["手工精选"], "manual_markdown")
-            parsed = parse_markdown_document((vault / eval_rel).read_text(encoding="utf-8"))
+            updated = (vault / eval_rel).read_bytes()
+            expected_metadata = MANUAL_METADATA.replace("\n", "\r\n").encode("utf-8")
+            expected_body_tail = "\r\n\r\n手工批注。\r\n".encode("utf-8")
+            self.assertIn(expected_metadata, updated)
+            self.assertTrue(updated.endswith(expected_body_tail))
+            parsed = parse_markdown_document(updated.decode("utf-8"))
             self.assertEqual(parsed.fields.get("memo"), "必须保留的备注")
             self.assertIn("手工精选", parsed.fields.get("tags", []))
             self.assertIn("智能体评测", parsed.fields.get("tags", []))
@@ -135,6 +143,9 @@ class TestS08TaxonomyEvolution(unittest.TestCase):
                 }
             self.assertNotIn("智能体评测", after_rb)
             self.assertIn("手工精选", after_rb)
+            restored = (vault / eval_rel).read_bytes()
+            self.assertIn(expected_metadata, restored)
+            self.assertTrue(restored.endswith(expected_body_tail))
 
     def test_merge_keeps_alias_and_deduplicates_and_split_flags_ambiguous(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
