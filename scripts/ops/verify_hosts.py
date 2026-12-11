@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Operational script to verify Scout's unified clipping entry across all 4 target hosts (S07)."""
+"""Report host installation evidence and run Scout's isolated CLI smoke test."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from core.host_adapters import verify_all_hosts
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify Scout unified clipping entry across Codex, WorkBuddy, DeepSeek Harness, and Antigravity")
+    parser = argparse.ArgumentParser(description="Check host installations and run Scout CLI with offline HTML")
     parser.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     args = parser.parse_args()
 
@@ -30,11 +30,12 @@ def main() -> int:
         for host in report["hosts"]:
             cap = host["capability"]
             print(
-                f"[{host['display_name']}] installed={cap['installed']} "
-                f"skill={cap['skill_discovered']} browser={cap['has_browser']} cli_write={host['cli_write_ok']}"
+                f"[{host['display_name']}] app={cap['app_path'] or 'not_found'} "
+                f"host_cli={cap['cli_path'] or 'not_found'} scout_cli={host['cli_write_ok']}"
             )
+            print(f"  skill_discovery={cap['skill_discovery']} browser_access={cap['browser_access']}")
             for src, detail in host["sources"].items():
-                msg = detail["blocked_reason"] or "ok"
+                msg = detail["blocked_reason"] or f"live_source={detail['live_source']}"
                 print(f"  - {src}: {detail['status']} ({msg})")
             if host["recovery_steps"]:
                 print("  recovery:")
