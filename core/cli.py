@@ -12,6 +12,7 @@ from core.clipper import ScoutClipper
 from core.config import load_config
 from core.db import ScoutDatabase
 from core.logging_utils import ScoutLogger
+from core.recommender import RecommendationService
 from core.scanner import ClippingScanner
 from core.tags_sync import TagSyncService
 
@@ -39,6 +40,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     retry_p = sub.add_parser("retry-images", help="Retry downloading missing images for an article")
     retry_p.add_argument("article_id", help="Article ID")
+
+    rec_p = sub.add_parser("recommend", help="Generate or refresh recommendation for an article")
+    rec_p.add_argument("article_id", help="Article ID")
+
+    ovr_p = sub.add_parser("override", help="Manually override an article's recommendation tier")
+    ovr_p.add_argument("article_id", help="Article ID")
+    ovr_p.add_argument("tier", choices=["精读", "略读", "仅需了解"], help="Target reading tier")
+    ovr_p.add_argument("--reason", default="", help="Optional reason for override")
+
+    pref_p = sub.add_parser("prefer", help="Record an explicit reading preference")
+    pref_p.add_argument("statement", help="User preference statement")
+    pref_p.add_argument("--topics", default="", help="Comma-separated topic tags")
+    pref_p.add_argument("--formats", default="", help="Comma-separated content format tags")
+    pref_p.add_argument("--direction", default="boost", choices=["boost", "demote", "pin_tier"])
+    pref_p.add_argument("--target-tier", default="精读", choices=["精读", "略读", "仅需了解"])
+    pref_p.add_argument("--valid-until", help="Optional UTC ISO-8601 expiry timestamp")
+
+    pol_hist = sub.add_parser("policy-history", help="Inspect recommendation policy history and evidence")
+    pol_hist.add_argument("--limit", type=int, default=10)
+
+    pol_rb = sub.add_parser("policy-rollback", help="Roll back an automated policy version")
+    pol_rb.add_argument("version", type=int, help="Target auto_learn policy version to roll back")
+    pol_rb.add_argument("--reason", default="用户撤回自动策略调整")
 
     return parser
 
@@ -71,11 +95,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "clip":
         provided_html = Path(args.html_file).read_text(encoding="utf-8") if args.html_file else None
         provided_tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else None
+        rec_svc = RecommendationService(db, logger=logger)
         clipper = ScoutClipper(
             db=db,
             vault_root=cfg.vault_root,
             clippings_subdir=cfg.clippings_subdir,
             logger=logger,
+            recommender=rec_svc,
         )
         res = clipper.clip_url(
             args.url,
@@ -93,6 +119,44 @@ def main(argv: list[str] | None = None) -> int:
         clipper = ScoutClipper(db=db, vault_root=cfg.vault_root, clippings_subdir=cfg.clippings_subdir, logger=logger)
         res = clipper.writer.retry_missing_images(args.article_id)
         print(json.dumps(asdict(res), ensure_ascii=False))
+        return 0
+
+    if args.command == "recommend":
+        rec_svc = RecommendationService(db, logger=logger)
+        res = rec_svc.recommend_article(args.article_id, source_host=args.host, trace_id=args.trace_id)
+        print(json.dumps(asdict(res), ensure_ascii=False))
+        return 0
+
+    if args.command == "override":
+        rec_svc = RecommendationService(db, logger=logger)
+        res = rec_svc.override_recommendation(args.article_id, args.tier, reason=args.reason, source_host=args.host)
+        print(json.dumps(asdict(res), ensure_ascii=False))
+        return 0
+
+    if args.command == "prefer":
+        rec_svc = RecommendationService(db, logger=logger)
+        topics = [t.strip() for t in args.topics.split(",") if t.strip()]
+        formats = [f.strip() for f in args.formats.split(",") if f.strip()]
+        pref_id = rec_svc.add_explicit_preference(
+            statement=args.statement,
+            scope_topics=topics,
+            content_formats=formats,
+            direction=args.direction,
+            target_tier=args.target_tier,
+            valid_until_utc=args.valid_until,
+            source_host=args.host,
+        )
+        print(json.dumps({"preference_id": pref_id}, ensure_ascii=False))
+        return 0
+
+    if args.command == "policy-history":
+        rec_svc = RecommendationService(db, logger=logger)
+        print(json.dumps(rec_svc.inspect_policy_history(limit=args.limit), ensure_ascii=False))
+        return 0
+
+    if args.command == "policy-rollback":
+        rec_svc = RecommendationService(db, logger=logger)
+        print(json.dumps(rec_svc.rollback_policy(args.version, source_host=args.host, reason=args.reason), ensure_ascii=False))
         return 0
 
     return 1
