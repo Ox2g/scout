@@ -1,6 +1,10 @@
 # Scout Backend MVP Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Date:** 2026-05-17
+
+**Status:** `planned`
+
+Follow the [project rules](../../../AGENTS.md) and use the checkboxes in this file to track implementation.
 
 **Goal:** Build the Scout backend vertical slice — `curl POST /ingest → worker extracts claims → novelty judged → inbox page lists articles with novel/supplement/duplicate counts → article page shows extracted novel claims with original quotes`.
 
@@ -69,7 +73,7 @@ Each file has one responsibility. Repos are one-per-table. Templates are one-per
 - Create: `Cargo.toml`
 - Create: `rust-toolchain.toml`
 - Create: `rustfmt.toml`
-- Create: `.gitignore`
+- Verify: `.gitignore`
 - Create: `.env.example`
 - Create: `config.example.toml`
 - Create: `crates/scout-core/Cargo.toml`
@@ -120,17 +124,9 @@ edition = "2021"
 max_width = 100
 ```
 
-- [ ] **Step 4: Write `.gitignore`**
+- [ ] **Step 4: Verify `.gitignore`**
 
-```
-/target
-/.env
-/.idea
-/.vscode
-*.swp
-.DS_Store
-/.sqlx
-```
+Keep the repository's ignore rules. Verify that Cargo build output and local configuration are ignored and that `.sqlx/` can be committed for the offline checks in later tasks.
 
 - [ ] **Step 5: Write `.env.example`**
 
@@ -5537,23 +5533,17 @@ git commit -m "feat(cli): scout binary with web/worker/migrate/reembed subcomman
 ## Task 25: README + end-to-end smoke test
 
 **Files:**
-- Create: `README.md`
+- Update: `README.md`
 - Create: `scripts/smoke.sh`
 - Modify: `.github/workflows/ci.yml` (add Postgres service for sqlx check + tests)
 
 The smoke test is a manual recipe that proves the full vertical slice. It assumes a mock LLM is wired (or a real provider with an API key configured). For CI we keep tests using mocks; the smoke is manual.
 
-- [ ] **Step 1: Write `README.md`**
+- [ ] **Step 1: Add verified development commands to `README.md`**
 
-```markdown
-# Scout
+Keep the project introduction and document index. Update the project status when the following commands have been verified.
 
-Personal article information-filtering tool. Ingests articles, ignores what's already been seen, surfaces what's new — and accumulates a knowledge graph as a side effect.
-
-See:
-- Design spec: [Scout MVP design](docs/features/scout-mvp/design.md)
-- Implementation plan: [Scout backend MVP implementation plan](docs/features/scout-mvp/work.md)
-
+````markdown
 ## Quickstart (development)
 
 1. Bring up Postgres:
@@ -5596,18 +5586,7 @@ cargo test --workspace
 
 DB-touching tests use `testcontainers`; Docker must be running locally.
 
-## Methodology
-
-This repo follows Kent Beck's TDD + Tidy First. Commits are prefixed:
-
-- `feat:` / `fix:` — behavior change
-- `tidy:` — pure structural change, all tests still pass
-- `test:` — tests only
-- `docs:` — docs only
-- `chore:` — build/deps/CI
-
-Structural and behavioral changes never mix in the same commit.
-```
+````
 
 - [ ] **Step 2: Write the smoke script**
 

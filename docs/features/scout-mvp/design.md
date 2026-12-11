@@ -2,7 +2,7 @@
 
 - **Date:** 2026-05-17
 - **Author:** code41 (with Claude)
-- **Status:** Draft, awaiting user review
+- **Status:** `draft` (awaiting user review)
 
 ---
 
@@ -368,27 +368,7 @@ Writes to `feedback` table; consumed later for threshold calibration and to seed
 
 ## 8. Project layout
 
-```
-scout/
-├── Cargo.toml                    # workspace
-├── crates/
-│   ├── scout-core/               # domain types, traits, no IO
-│   ├── scout-llm/                # LlmClient + Embedder implementations
-│   ├── scout-pipeline/           # ClaimExtractor / NoveltyJudge / EntityResolver impls
-│   ├── scout-storage/            # sqlx repos, PgJobQueue, migrations runner
-│   ├── scout-web/                # Axum + Maud + HTMX + asset bundle
-│   └── scout-cli/                # binary entry: dispatches web / worker / cli modes
-├── extension/                    # browser extension, separate TS project
-├── migrations/                   # sqlx migration files
-├── docs/
-│   ├── specs/                    # current project specifications
-│   ├── features/scout-mvp/       # MVP design and implementation checklist
-│   └── adr/                      # architecture decision records
-├── docker-compose.yml            # same file used in dev and prod
-├── config.example.toml
-├── rust-toolchain.toml
-└── .github/workflows/ci.yml
-```
+See the [repository layout](../../specs/repository-layout.md) for directory responsibilities and the [MVP work plan](work.md#file-map) for implementation paths. The browser extension is planned as a separate TypeScript project.
 
 `scout-core` has no IO and no dependencies on the other crates — easy to unit-test with mock impls. All other crates depend on it.
 
@@ -448,10 +428,7 @@ Every change follows the cycle:
 
 ## 12. Documentation conventions
 
-- Current specifications: `docs/specs/`.
-- Feature designs and implementation plans: `docs/features/<topic>/design.md` and `docs/features/<topic>/work.md`.
-- ADRs for non-trivial architectural decisions: `docs/adr/NNNN-<title>.md` (lightweight: Context / Decision / Consequences)
-- README kept minimal and pointing into `docs/`.
+See the [repository layout](../../specs/repository-layout.md#文档归属与状态) for document ownership and status conventions.
 
 ---
 
