@@ -3,14 +3,16 @@
 .env.*
 !.env.example
 /config.toml
+/runtime/
 /.runtime/
 /.runtime-test/
 /.claude/settings.local.json
 
-# Rust and browser extension build output
+# Local builds and macOS development
 /target/
-/extension/node_modules/
-/extension/dist/
+.build/
+DerivedData/
+xcuserdata/
 
 # Reproducible documentation output
 /docs/**/output/
