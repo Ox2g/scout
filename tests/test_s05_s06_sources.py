@@ -153,6 +153,19 @@ class TestS05AndS06Sources(unittest.TestCase):
                 self.assertIn("x_status_identity_unverified", result.blocked_reason or "")
                 self.assertEqual(result.body_markdown, "")
 
+    def test_x_normal_link_cards_and_malformed_secondary_links_do_not_hide_a_verified_status(self) -> None:
+        url = "https://x.com/target/status/111"
+        page = """
+          <article data-testid="tweet" data-tweet-id="111">
+            <a href="https://["><time>broken timestamp link</time></a>
+            <div data-testid="tweetText">普通链接分享</div>
+            <div data-testid="card.wrapper"><a href="https://example.org/article/22">外站正文</a></div>
+          </article>
+        """
+        resolved = extract_x_content(url, page)
+        self.assertIsNone(resolved.blocked_reason)
+        self.assertEqual(resolved.body_markdown, "普通链接分享")
+
     def test_s05_wechat_readable_and_blocked_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

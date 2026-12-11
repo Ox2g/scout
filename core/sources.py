@@ -120,6 +120,16 @@ def _x_status_id(url: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _resolve_http_link(base_url: str, href: str) -> str:
+    if not href.strip():
+        return ""
+    try:
+        link = urljoin(base_url, href)
+    except ValueError:
+        return ""
+    return link if split_http_url(link) else ""
+
+
 class _XPrimaryStatusParser(HTMLParser):
     """Collects identity and content from each top-level, non-reply tweet."""
 
@@ -150,33 +160,38 @@ class _XPrimaryStatusParser(HTMLParser):
         section = testid
         if is_tweet or testid == "quoteTweet":
             section = "excluded"
-        elif testid in {"article-preview-card", "card.wrapper"} or "article-preview" in d.get("class", "").lower():
+        elif testid == "article-preview-card" or "article-preview" in d.get("class", "").lower():
             section = "article-preview"
+        elif testid == "card.wrapper":
+            section = "link-card"
         if tag not in _VOID_HTML_TAGS:
             self._frames.append((tag, section, href))
         scopes = {frame[1] for frame in self._frames}
         if candidate is None or "excluded" in scopes:
             return
-        if "article-preview" in scopes:
-            candidate.has_article_preview_card = True
-            path = split_http_url(urljoin(self.base_url, href))
-            if tag == "a" and path and path.hostname in X_HOSTS and (
+        if scopes.intersection({"article-preview", "link-card"}):
+            if "article-preview" in scopes:
+                candidate.has_article_preview_card = True
+            link = _resolve_http_link(self.base_url, href) if tag == "a" else ""
+            path = split_http_url(link)
+            if path and path.hostname in X_HOSTS and (
                 "/article/" in path.path or "/i/articles/" in path.path
             ):
-                candidate.preview_article_url = urljoin(self.base_url, href)
+                candidate.has_article_preview_card = True
+                candidate.preview_article_url = link
             return
 
         if tag == "time" and "tweetText" not in scopes and "tweetPhoto" not in scopes:
             permalink = next((link for name, _, link in reversed(self._frames) if name == "a" and link), "")
-            status_id = _x_status_id(urljoin(self.base_url, permalink)) if permalink else None
+            status_id = _x_status_id(_resolve_http_link(self.base_url, permalink))
             if status_id:
                 candidate.ids.add(status_id)
                 date = re.match(r"\d{4}-\d{2}-\d{2}", d.get("datetime", ""))
                 if date:
                     candidate.published_date = date.group()
         if tag == "img" and "tweetPhoto" in scopes and d.get("src"):
-            image_url = urljoin(self.base_url, d["src"].strip())
-            if split_http_url(image_url):
+            image_url = _resolve_http_link(self.base_url, d["src"].strip())
+            if image_url:
                 candidate.images.setdefault(image_url, ImageAsset(url=image_url, alt=d.get("alt", "").strip()))
 
     def handle_endtag(self, tag: str) -> None:
@@ -193,7 +208,7 @@ class _XPrimaryStatusParser(HTMLParser):
         if self._candidate is None:
             return
         scopes = {frame[1] for frame in self._frames}
-        if scopes.intersection({"excluded", "article-preview"}):
+        if scopes.intersection({"excluded", "article-preview", "link-card"}):
             return
         if "User-Name" in scopes:
             self._candidate.user_chunks.append(data)
@@ -262,8 +277,8 @@ def extract_x_content(url: str, raw_html: str) -> ExtractedDocument:
     status_parser.feed(raw_html)
     status_parser.close()
     requested_id = _x_status_id(url)
-    matches = [candidate for candidate in status_parser.candidates if requested_id and candidate.ids == {requested_id}]
-    if len(matches) != 1:
+    matches = [candidate for candidate in status_parser.candidates if requested_id and requested_id in candidate.ids]
+    if len(matches) != 1 or matches[0].ids != {requested_id}:
         return ExtractedDocument(
             title="X 状态未核实原帖",
             source_url=url,
