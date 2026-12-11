@@ -1,0 +1,106 @@
+import Foundation
+
+public enum DateFilterMode: Equatable, Sendable {
+    case all
+    case specificDay(String) // YYYY-MM-DD
+    case dateRange(start: String, end: String) // inclusive YYYY-MM-DD
+}
+
+public enum SidebarScope: Equatable, Sendable {
+    case today
+    case all
+    case uncategorized
+    case needsAttention
+}
+
+public struct ArticleFilterCriteria: Equatable, Sendable {
+    public var scope: SidebarScope = .all
+    public var selectedTagNames: Set<String> = []
+    public var searchQuery: String = ""
+    public var dateMode: DateFilterMode = .all
+    public var tierFilter: String? = nil
+
+    public init() {}
+}
+
+public enum FilterEngine {
+    public static func todayDateString(date: Date = Date()) -> String {
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd"
+        return fmt.string(from: date)
+    }
+
+    public static func apply(
+        articles: [ArticleRecord],
+        criteria: ArticleFilterCriteria,
+        todayString: String? = nil
+    ) -> [ArticleRecord] {
+        let today = todayString ?? todayDateString()
+        let query = criteria.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        return articles.filter { article in
+            // 1. Sidebar scope
+            switch criteria.scope {
+            case .today:
+                if article.createdDate != today { return false }
+            case .all:
+                break
+            case .uncategorized:
+                if !article.isUncategorized { return false }
+            case .needsAttention:
+                if !article.needsAttention { return false }
+            }
+
+            // 2. Date range / specific day filter (by created_date)
+            switch criteria.dateMode {
+            case .all:
+                break
+            case let .specificDay(day):
+                if article.createdDate != day { return false }
+            case let .dateRange(start, end):
+                guard let created = article.createdDate, !created.isEmpty else { return false }
+                if !start.isEmpty && created < start { return false }
+                if !end.isEmpty && created > end { return false }
+            }
+
+            // 3. Multi-tag intersection
+            if !criteria.selectedTagNames.isEmpty {
+                let articleTagSet = Set(article.tags)
+                if !criteria.selectedTagNames.isSubset(of: articleTagSet) {
+                    return false
+                }
+            }
+
+            // 4. Optional tier filter
+            if let tier = criteria.tierFilter, !tier.isEmpty {
+                if article.recommendationTier != tier { return false }
+            }
+
+            // 5. Title keyword search (also matches summary if query matches title primarily)
+            if !query.isEmpty {
+                if !article.title.lowercased().contains(query) {
+                    return false
+                }
+            }
+
+            return true
+        }
+    }
+}
+
+public enum ComparisonBuilder {
+    public static func build(articles: [ArticleRecord]) -> [ComparisonCard] {
+        articles.map { article in
+            let trimmed = (article.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let missing = trimmed.isEmpty
+            return ComparisonCard(
+                id: article.id,
+                article: article,
+                displaySummary: missing ? "待总结" : trimmed,
+                isSummaryMissing: missing
+            )
+        }
+    }
+}

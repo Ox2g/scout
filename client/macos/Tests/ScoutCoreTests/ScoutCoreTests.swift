@@ -1,0 +1,173 @@
+import Foundation
+import XCTest
+@testable import ScoutCore
+
+final class ScoutCoreTests: XCTestCase {
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("scout-macos-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func seedDatabase(at dbURL: URL, vaultURL: URL) throws {
+        // Initialize schema via Python core.db + synthetic fixtures so Swift tests validate real SQLite contract
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // ScoutCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // macos
+            .deletingLastPathComponent() // client
+            .deletingLastPathComponent() // repo root
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        proc.currentDirectoryURL = repoRoot
+        proc.arguments = [
+            "python3", "-c",
+            """
+            import sys
+            from pathlib import Path
+            from core.db import ScoutDatabase
+            from core.scanner import ClippingScanner
+            from core.tags_sync import TagSyncService
+            from core.recommender import RecommendationService
+            from tests.fixtures.synthetic_vault import create_legacy_compatibility_vault
+
+            vault = Path(sys.argv[1])
+            db_path = Path(sys.argv[2])
+            db = ScoutDatabase(db_path)
+            db.migrate()
+            create_legacy_compatibility_vault(vault)
+            tag_svc = TagSyncService(db)
+            ClippingScanner(db=db, vault_root=vault, tag_sync_hook=tag_svc.sync_from_frontmatter).scan()
+            rec_svc = RecommendationService(db)
+            with db.connect() as conn:
+                ids = [r['id'] for r in conn.execute('SELECT id FROM articles').fetchall()]
+            for aid in ids:
+                rec_svc.recommend_article(aid)
+            """,
+            vaultURL.path,
+            dbURL.path,
+        ]
+        try proc.run()
+        proc.waitUntilExit()
+        XCTAssertEqual(proc.terminationStatus, 0, "Failed to seed SQLite test fixture")
+    }
+
+    func testS09FilteringTodaySearchMultiTagAndDateRange() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault", isDirectory: true)
+        let dbURL = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: dbURL, vaultURL: vault)
+
+        let store = try SQLiteStore(dbPath: dbURL.path)
+        let articles = try store.fetchArticles()
+        let tags = try store.fetchTagsWithCounts()
+
+        XCTAssertEqual(articles.count, 4)
+        // clippings system tag must not be returned in topic/format tag list
+        XCTAssertFalse(tags.contains(where: { $0.name == "clippings" }))
+
+        // Date filter for 2026-12-10 ("today" relative to fixture)
+        var criteria = ArticleFilterCriteria()
+        criteria.dateMode = .specificDay("2026-12-10")
+        let dayArticles = FilterEngine.apply(articles: articles, criteria: criteria)
+        XCTAssertEqual(dayArticles.count, 2)
+
+        // Multi-tag intersection: AI 智能体 + 工具发布
+        var multiCriteria = ArticleFilterCriteria()
+        multiCriteria.selectedTagNames = ["AI 智能体", "工具发布"]
+        let multiFiltered = FilterEngine.apply(articles: articles, criteria: multiCriteria)
+        XCTAssertEqual(multiFiltered.count, 1)
+        XCTAssertEqual(multiFiltered.first?.title, "X状态-工具新版本快讯")
+
+        // Title keyword search + date range combination
+        var comboCriteria = ArticleFilterCriteria()
+        comboCriteria.searchQuery = "记忆"
+        comboCriteria.dateMode = .dateRange(start: "2026-12-09", end: "2026-12-09")
+        let comboFiltered = FilterEngine.apply(articles: articles, criteria: comboCriteria)
+        XCTAssertEqual(comboFiltered.count, 1)
+        XCTAssertEqual(comboFiltered.first?.recommendationTier, "精读")
+    }
+
+    func testS10MarkdownPreviewImageResolutionAndOfflineFallback() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault", isDirectory: true)
+        let dbURL = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: dbURL, vaultURL: vault)
+
+        let store = try SQLiteStore(dbPath: dbURL.path)
+        let articles = try store.fetchArticles()
+
+        // 1. Full path embed resolves inside vault
+        let fullArticle = try XCTUnwrap(articles.first(where: { $0.relativePath.contains("Agent 长期记忆对照实验笔记") }))
+        let parsedFull = MarkdownLoader.loadArticle(vaultRoot: vault, article: fullArticle)
+        XCTAssertTrue(parsedFull.fileReadable)
+        let fullImgBlocks = parsedFull.blocks.compactMap { block -> LocalImageResolution? in
+            if case let .localImage(res) = block { return res }
+            return nil
+        }
+        XCTAssertEqual(fullImgBlocks.count, 1)
+        XCTAssertNotNil(fullImgBlocks.first?.resolvedURL)
+
+        // 2. Short filename embed resolves from sibling _resources/<stem>/
+        let shortArticle = try XCTUnwrap(articles.first(where: { $0.relativePath.contains("短文件名嵌入样本") }))
+        let parsedShort = MarkdownLoader.loadArticle(vaultRoot: vault, article: shortArticle)
+        let shortImgBlocks = parsedShort.blocks.compactMap { block -> LocalImageResolution? in
+            if case let .localImage(res) = block { return res }
+            return nil
+        }
+        XCTAssertEqual(shortImgBlocks.count, 1)
+        XCTAssertNotNil(shortImgBlocks.first?.resolvedURL)
+
+        // 3. Remote markdown image syntax recognized cleanly
+        let remoteArticle = try XCTUnwrap(articles.first(where: { $0.relativePath.contains("X状态-工具新版本快讯") }))
+        let parsedRemote = MarkdownLoader.loadArticle(vaultRoot: vault, article: remoteArticle)
+        let remoteImgs = parsedRemote.blocks.filter {
+            if case .remoteImage = $0 { return true }
+            return false
+        }
+        XCTAssertEqual(remoteImgs.count, 1)
+
+        // 4. Path traversal guard blocks escaping vault root
+        let escaped = MarkdownLoader.resolveObsidianEmbed(
+            vaultRoot: vault,
+            articleRelativePath: shortArticle.relativePath,
+            target: "../../etc/passwd"
+        )
+        XCTAssertNil(escaped.resolvedURL)
+        XCTAssertEqual(escaped.errorMessage, "图片路径超出资料库安全范围")
+
+        // 5. Missing/offline file returns recoverable state preserving source URL
+        try FileManager.default.removeItem(at: vault.appendingPathComponent(shortArticle.relativePath))
+        let missingLoaded = MarkdownLoader.loadArticle(vaultRoot: vault, article: shortArticle)
+        XCTAssertFalse(missingLoaded.fileReadable)
+        XCTAssertEqual(missingLoaded.sourceURL, shortArticle.sourceURL)
+    }
+
+    func testS11ComparisonAndS14ManualOverrideWriteback() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault", isDirectory: true)
+        let dbURL = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: dbURL, vaultURL: vault)
+
+        let store = try SQLiteStore(dbPath: dbURL.path)
+        let articles = try store.fetchArticles()
+        let selected = Array(articles.prefix(2))
+        let items = ComparisonBuilder.build(articles: selected)
+        XCTAssertEqual(items.count, 2)
+        // Missing summary displays 待总结
+        let noSummaryArticle = try XCTUnwrap(articles.first(where: { $0.summary == nil || $0.summary?.isEmpty == true }))
+        let noSumItem = ComparisonBuilder.build(articles: [noSummaryArticle]).first
+        XCTAssertEqual(noSumItem?.displaySummary, "待总结")
+
+        // S14: Manual override from macOS writes back to recommendations & feedback_events
+        let target = try XCTUnwrap(articles.first(where: { $0.title == "X状态-工具新版本快讯" }))
+        try store.overrideRecommendation(articleId: target.id, newTier: "精读", reason: "本周重点跟进该 CLI")
+        let refreshed = try store.fetchArticles().first(where: { $0.id == target.id })
+        XCTAssertEqual(refreshed?.recommendationTier, "精读")
+        XCTAssertEqual(refreshed?.isManualOverride, true)
+    }
+}

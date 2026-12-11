@@ -1,0 +1,334 @@
+import AppKit
+import ScoutCore
+import SwiftUI
+
+struct MainWindowView: View {
+    @ObservedObject var vm: AppViewModel
+
+    var body: some View {
+        NavigationSplitView {
+            sidebarView
+                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
+        } content: {
+            articleListView
+                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
+        } detail: {
+            detailPane
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if vm.multiSelectedIDs.count >= 2 {
+                    Button {
+                        vm.enterComparison()
+                    } label: {
+                        Label("对比已选 (\(vm.multiSelectedIDs.count))", systemImage: "rectangle.split.2x1")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Button {
+                    vm.rescanVault()
+                } label: {
+                    Label("重新扫描", systemImage: "arrow.clockwise")
+                }
+                .help("重新扫描本地 Obsidian 剪藏与手工标签")
+            }
+        }
+        .frame(minWidth: 1080, minHeight: 680)
+    }
+
+    private var sidebarView: some View {
+        List {
+            Section("快捷视图") {
+                scopeRow(title: "今天", icon: "sun.max", count: vm.todayCount, scope: .today)
+                scopeRow(title: "全部文章", icon: "tray.full", count: vm.allArticles.count, scope: .all)
+                scopeRow(title: "待分类", icon: "tag.slash", count: vm.uncategorizedCount, scope: .uncategorized)
+                scopeRow(title: "待补资料", icon: "exclamationmark.circle", count: vm.needsAttentionCount, scope: .needsAttention)
+            }
+
+            Section("收藏日期范围") {
+                Toggle("按区间筛选", isOn: $vm.customRangeEnabled)
+                if vm.customRangeEnabled {
+                    DatePicker("起", selection: $vm.customStartDate, displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                    DatePicker("止", selection: $vm.customEndDate, displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                }
+            }
+
+            Section("主题标签（多选交集）") {
+                if !vm.criteria.selectedTagNames.isEmpty {
+                    Button("清除已选标签 (\(vm.criteria.selectedTagNames.count))") {
+                        vm.criteria.selectedTagNames.removeAll()
+                    }
+                    .font(.caption)
+                }
+                ForEach(vm.tags.filter { $0.kind == "topic" }) { tag in
+                    tagRow(tag)
+                }
+            }
+
+            Section("内容形式") {
+                ForEach(vm.tags.filter { $0.kind == "format" }) { tag in
+                    tagRow(tag)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private func scopeRow(title: String, icon: String, count: Int, scope: SidebarScope) -> some View {
+        let isActive = !vm.customRangeEnabled && vm.criteria.scope == scope
+        return Button {
+            vm.customRangeEnabled = false
+            vm.criteria.scope = scope
+        } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                Text("\(count)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fontWeight(isActive ? .semibold : .regular)
+        .foregroundStyle(isActive ? Color.accentColor : Color.primary)
+    }
+
+    private func tagRow(_ tag: TagItem) -> some View {
+        let selected = vm.criteria.selectedTagNames.contains(tag.name)
+        return Button {
+            vm.toggleTag(tag.name)
+        } label: {
+            HStack {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                Text(tag.name)
+                Spacer()
+                Text("\(tag.articleCount)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var articleListView: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("搜索文章标题…", text: $vm.criteria.searchQuery)
+                        .textFieldStyle(.plain)
+                    if !vm.criteria.searchQuery.isEmpty {
+                        Button {
+                            vm.criteria.searchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(8)
+                .background(Color(nsColor: .textBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                HStack(spacing: 6) {
+                    tierFilterChip(label: "全部", value: nil)
+                    tierFilterChip(label: "精读", value: "精读")
+                    tierFilterChip(label: "略读", value: "略读")
+                    tierFilterChip(label: "仅需了解", value: "仅需了解")
+                    Spacer()
+                    Text("\(vm.filteredArticles.count) 篇")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(10)
+
+            if let banner = vm.statusBanner {
+                HStack {
+                    Text(banner).font(.caption)
+                    Spacer()
+                    Button("关闭") { vm.statusBanner = nil }.font(.caption2)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.accentColor.opacity(0.1))
+            }
+
+            if let err = vm.errorMessage {
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(8)
+            }
+
+            Divider()
+
+            if vm.filteredArticles.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(vm.criteria.scope == .today ? "今天暂无收录文章" : "当前筛选条件下没有文章")
+                        .foregroundStyle(.secondary)
+                    if vm.criteria.scope == .today && !vm.allArticles.isEmpty {
+                        Button("查看全部 \(vm.allArticles.count) 篇文章") {
+                            vm.criteria.scope = .all
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(vm.filteredArticles) { article in
+                    articleRow(article)
+                        .listRowBackground(
+                            vm.selectedArticleID == article.id
+                                ? Color.accentColor.opacity(0.12)
+                                : Color.clear
+                        )
+                }
+                .listStyle(.inset)
+            }
+        }
+    }
+
+    private func tierFilterChip(label: String, value: String?) -> some View {
+        let active = vm.criteria.tierFilter == value
+        return Button(label) {
+            vm.criteria.tierFilter = value
+        }
+        .buttonStyle(.plain)
+        .font(.caption2.weight(active ? .semibold : .regular))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(active ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.08))
+        .foregroundStyle(active ? Color.accentColor : Color.primary)
+        .clipShape(Capsule())
+    }
+
+    private func articleRow(_ article: ArticleRecord) -> some View {
+        let isChecked = vm.multiSelectedIDs.contains(article.id)
+        return HStack(alignment: .top, spacing: 8) {
+            Button {
+                vm.toggleMultiSelect(article.id)
+            } label: {
+                Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(isChecked ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
+            .help("勾选用于多篇概要对比")
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .top) {
+                    Text(article.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                    Spacer()
+                    TierBadge(tier: article.recommendationTier, isManual: article.isManualOverride)
+                }
+
+                Text(article.displaySummary)
+                    .font(.caption)
+                    .foregroundStyle(article.displaySummary == "待总结" ? .orange : .primary)
+                    .lineLimit(2)
+
+                if !article.recommendationRationale.isEmpty {
+                    Text(article.recommendationRationale)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 6) {
+                    Text(article.sourceDomain)
+                    if let created = article.createdDate {
+                        Text("· \(created)")
+                    }
+                    ForEach(Array(article.tags.prefix(3)), id: \.self) { t in
+                        Text("#\(t)")
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                vm.selectArticle(article)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if vm.isComparing && vm.multiSelectedIDs.count >= 2 {
+            ComparisonView(vm: vm)
+        } else if let article = vm.selectedArticle {
+            ArticleDetailView(vm: vm, article: article)
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: "book.pages")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text("选择一篇文章预览正文，或勾选多篇文章对比概要")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+@main
+struct ScoutDesktopApp: App {
+    @StateObject private var vm: AppViewModel
+
+    init() {
+        let args = CommandLine.arguments
+        func argValue(_ flag: String) -> String? {
+            guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
+            return args[idx + 1]
+        }
+
+        let env = ProcessInfo.processInfo.environment
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let repoRoot = argValue("--repo").map { URL(fileURLWithPath: $0) }
+            ?? env["SCOUT_REPO_ROOT"].map { URL(fileURLWithPath: $0) }
+            ?? cwd
+
+        let vaultPath = argValue("--vault")
+            ?? env["SCOUT_VAULT_ROOT"]
+            ?? repoRoot.appendingPathComponent(".runtime-test/acceptance/vault").path
+        let dbPath = argValue("--db")
+            ?? env["SCOUT_DB_PATH"]
+            ?? repoRoot.appendingPathComponent(".runtime-test/acceptance/scout.sqlite3").path
+
+        _vm = StateObject(
+            wrappedValue: AppViewModel(
+                vaultRoot: URL(fileURLWithPath: vaultPath),
+                dbPath: dbPath,
+                repoRoot: repoRoot
+            )
+        )
+    }
+
+    var body: some Scene {
+        WindowGroup("Scout 个人阅读筛选") {
+            MainWindowView(vm: vm)
+                .onAppear {
+                    NSApp.setActivationPolicy(.regular)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+        }
+        .defaultSize(width: 1220, height: 760)
+    }
+}
