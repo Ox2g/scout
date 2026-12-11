@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit, urlunsplit
 
 TRACKING_QUERY_PARAMS = {
     "utm_source",
@@ -17,13 +17,9 @@ TRACKING_QUERY_PARAMS = {
     "utm_content",
     "fbclid",
     "gclid",
-    "spm",
-    "ref",
-    "ref_src",
-    "ref_url",
-    "s",
-    "t",
 }
+X_HOSTS = {"x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
+X_SHARE_PARAMS = {"s", "t", "ref_src", "ref_url"}
 
 INVALID_FILENAME_CHARS_RE = re.compile(r'[\\/:*?"<>|\[\]#^|]')
 MULTISPACE_RE = re.compile(r"\s+")
@@ -41,48 +37,57 @@ class ParsedMarkdown:
     error: str | None = None
 
 
-def normalize_url(url: str | None) -> str | None:
+def split_http_url(url: str | None) -> SplitResult | None:
     if not url or not url.strip():
         return None
-    raw = url.strip()
-    parts = urlsplit(raw)
-    if not parts.scheme or not parts.netloc:
+    try:
+        parts = urlsplit(url.strip())
+        if (
+            parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or any(ch.isspace() or ch == "\\" for ch in parts.netloc)
+            or parts.port == 0
+        ):
+            return None
+    except ValueError:
         return None
-    scheme = parts.scheme.lower()
+    return parts
+
+
+def normalize_url(url: str | None) -> str | None:
+    parts = split_http_url(url)
+    if parts is None:
+        return None
     netloc = parts.netloc.lower()
-    if netloc.startswith("twitter.com"):
-        netloc = "x.com" + netloc[len("twitter.com") :]
-    elif netloc.startswith("www.twitter.com"):
-        netloc = "x.com" + netloc[len("www.twitter.com") :]
-    elif netloc.startswith("mobile.twitter.com"):
-        netloc = "x.com" + netloc[len("mobile.twitter.com") :]
-    elif netloc.startswith("mobile.x.com"):
-        netloc = "x.com" + netloc[len("mobile.x.com") :]
+    tracking_params = TRACKING_QUERY_PARAMS
+    if parts.hostname in X_HOSTS:
+        netloc = "x.com" if parts.port is None else f"x.com:{parts.port}"
+        if any(segment in parts.path.split("/") for segment in ("status", "article", "articles")):
+            tracking_params = tracking_params | X_SHARE_PARAMS
 
     path = parts.path.rstrip("/") or "/"
     filtered_q = [
         (k, v)
         for k, v in parse_qsl(parts.query, keep_blank_values=True)
-        if k.lower() not in TRACKING_QUERY_PARAMS
+        if k.lower() not in tracking_params
     ]
-    filtered_q.sort()
+    filtered_q.sort(key=lambda item: item[0])
     query = urlencode(filtered_q)
-    return urlunsplit((scheme, netloc, path, query, ""))
+    return urlunsplit((parts.scheme, netloc, path, query, ""))
 
 
 def detect_source_type(url: str | None) -> str:
-    if not url:
+    parts = split_http_url(url)
+    if parts is None:
         return "unknown"
-    parts = urlsplit(url.strip())
-    host = parts.netloc.lower()
+    host = parts.hostname
     path = parts.path.lower()
-    if "mp.weixin.qq.com" in host:
+    if host == "mp.weixin.qq.com":
         return "wechat"
-    if host in {"x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}:
+    if host in X_HOSTS:
         if "/article/" in path or "/i/articles/" in path:
             return "x_article"
-        if "/status/" in path:
-            return "x_status"
         return "x_status"
     return "webpage"
 

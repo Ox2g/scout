@@ -124,6 +124,48 @@ class TestS01Scanner(unittest.TestCase):
             self.assertIn("更新后的三组对照实验", row["summary"])
             self.assertGreaterEqual(row["summary_version"], 2)
 
+    def test_unreadable_or_invalid_source_preserves_old_index_and_continues(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            paths = create_legacy_compatibility_vault(vault)
+            scanner = ClippingScanner(db, vault)
+            scanner.scan()
+            bad = [paths["short_filename_embed"], paths["standard_full_embed"]]
+            with db.connect() as conn:
+                snapshot = {row["relative_path"]: dict(row) for row in conn.execute("SELECT * FROM articles")}
+
+            bad[0].write_bytes(b"\xff")
+            bad[1].write_text('---\nsource: "https://["\n---\nBody', encoding="utf-8")
+            (vault / "Clippings" / "z-new.md").write_text(
+                '---\nsource: "https://example.org/new"\n---\nBody', encoding="utf-8"
+            )
+            report = scanner.scan()
+            self.assertEqual(len(report.errors), 2)
+            self.assertEqual(report.created_count, 1)
+            with db.connect() as conn:
+                for path in bad:
+                    rel = path.relative_to(vault).as_posix()
+                    row = conn.execute("SELECT * FROM articles WHERE relative_path = ?", (rel,)).fetchone()
+                    self.assertEqual(dict(row), snapshot[rel])
+
+    def test_url_identity_preserves_non_tracking_parameters_and_checks_exact_hosts(self) -> None:
+        from core.frontmatter import detect_source_type, normalize_url
+
+        self.assertEqual(
+            normalize_url("https://example.org/page?s=one&t=2&ref=refdoc&utm_source=fixture"),
+            "https://example.org/page?ref=refdoc&s=one&t=2",
+        )
+        self.assertEqual(normalize_url("https://example.org/page?s=2&s=1"), "https://example.org/page?s=2&s=1")
+        self.assertEqual(normalize_url("https://www.twitter.com/u/status/12?s=20&t=abc"), "https://x.com/u/status/12")
+        self.assertEqual(normalize_url("https://twitter.com.example.org/p?t=abc"), "https://twitter.com.example.org/p?t=abc")
+        self.assertEqual(detect_source_type("https://mp.weixin.qq.com.example.org/page"), "webpage")
+        self.assertIsNone(normalize_url("ftp://example.org/page"))
+        self.assertIsNone(normalize_url("https://["))
+        self.assertEqual(detect_source_type("https://["), "unknown")
+
     def test_image_embed_resolution_and_vault_boundary_guard(self) -> None:
         from core.frontmatter import resolve_local_image_embed
 

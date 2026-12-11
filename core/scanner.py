@@ -12,6 +12,7 @@ from typing import Callable
 
 from core.db import ScoutDatabase
 from core.frontmatter import (
+    ParsedMarkdown,
     detect_source_type,
     normalize_url,
     parse_markdown_document,
@@ -79,31 +80,38 @@ class ClippingScanner:
         now = utc_now_iso()
 
         # Pre-parse files to detect duplicate normalized_url conflicts across live files on disk
-        parsed_entries: list[tuple[str, Path, object, str]] = []
+        parsed_entries: list[tuple[str, Path, ParsedMarkdown, str, str | None, str | None]] = []
         url_to_paths: dict[str, list[str]] = {}
+        seen_paths: set[str] = set()
         for md_path in md_files:
             rel_path = md_path.relative_to(self.vault_root).as_posix()
+            seen_paths.add(rel_path)
             try:
                 raw_text = md_path.read_text(encoding="utf-8")
-            except OSError as exc:
+            except (OSError, UnicodeError) as exc:
                 report.errors.append(f"{rel_path}: unreadable ({exc})")
                 continue
             parsed = parse_markdown_document(raw_text)
             content_hash = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
-            parsed_entries.append((rel_path, md_path, parsed, content_hash))
             source_url = parsed.fields.get("source") if parsed.frontmatter_valid else None
-            norm_url = normalize_url(str(source_url)) if source_url else None
+            source_url = str(source_url).strip() if source_url else None
+            norm_url = normalize_url(source_url)
+            if source_url and not norm_url:
+                report.errors.append(f"{rel_path}: invalid source URL")
+            parsed_entries.append((rel_path, md_path, parsed, content_hash, source_url, norm_url))
             if norm_url:
                 url_to_paths.setdefault(norm_url, []).append(rel_path)
 
-        seen_paths: set[str] = set()
         with self.db.connect() as conn:
-            for rel_path, md_path, parsed, content_hash in parsed_entries:
-                seen_paths.add(rel_path)
+            for rel_path, md_path, parsed, content_hash, source_url, norm_url in parsed_entries:
+                existing_by_path = conn.execute(
+                    "SELECT * FROM articles WHERE relative_path = ?",
+                    (rel_path,),
+                ).fetchone()
+                if source_url and not norm_url and existing_by_path is not None and existing_by_path["normalized_url"]:
+                    continue
                 fields = parsed.fields if parsed.frontmatter_valid else {}
                 title = str(fields.get("title") or md_path.stem).strip()
-                source_url = str(fields["source"]).strip() if fields.get("source") else None
-                norm_url = normalize_url(source_url)
                 authors_raw = fields.get("author")
                 if isinstance(authors_raw, list):
                     authors = [str(a) for a in authors_raw if str(a).strip()]
@@ -142,10 +150,6 @@ class ClippingScanner:
                     report.conflict_count += 1
 
                 # Lookup existing article by relative_path or (if moved) by normalized_url
-                existing_by_path = conn.execute(
-                    "SELECT * FROM articles WHERE relative_path = ?",
-                    (rel_path,),
-                ).fetchone()
                 existing_by_url = (
                     conn.execute(
                         "SELECT * FROM articles WHERE normalized_url = ?",
