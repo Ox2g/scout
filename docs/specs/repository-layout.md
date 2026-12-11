@@ -10,18 +10,15 @@
 | --- | --- | --- |
 | `docs/specs/` | 当前有效的项目规约 | 已建立 |
 | `docs/features/<topic>/` | 同一主题的设计、实施清单和验收记录 | 已建立 |
-| `crates/scout-core/` | 领域类型、接口和错误定义，独立于 I/O | 计划 |
-| `crates/scout-pipeline/` | 文章提取、新颖性判断、实体解析和 worker 流程 | 计划 |
-| `crates/scout-storage/` | PostgreSQL 仓储、任务队列和数据库集成测试 | 计划 |
-| `crates/scout-llm/` | 文本模型与向量服务适配，包含测试替身 | 计划 |
-| `crates/scout-web/` | Axum 路由、服务端模板和 Web 静态资源 | 计划 |
-| `crates/scout-cli/` | 单二进制入口，装配 Web、worker 和运维子命令 | 计划 |
-| `migrations/` | 版本化数据库迁移 | 计划 |
-| `extension/` | 独立的浏览器扩展 | 后续阶段 |
-| `scripts/` | 当前规模下统一存放开发脚本，首个计划入口为 `scripts/smoke.sh` | 计划 |
-| `.github/workflows/` | CI 验证入口 | 计划 |
+| `skills/scout-clip/` | 面向各 Agent 的链接收录、内容提取、概要与打标流程 | 计划 |
+| `skills/scout-tags/` | 对话建类、规则迭代、历史重分类与结果核对 | 计划 |
+| `core/` | 本地共享逻辑，包括剪藏读写、索引、标签同步和供 skill 调用的入口 | 计划 |
+| `core/migrations/` | SQLite 结构与版本迁移 | 计划 |
+| `client/macos/` | macOS 桌面应用，负责筛选、预览和概要对比 | 计划 |
+| `tests/fixtures/` | 跨模块复用的脱敏文章和图片样本 | 计划 |
+| `runtime/` | 本机 SQLite 索引和运行文件，Git 忽略 | 运行时创建 |
 
-Cargo workspace、Rust 工具链、开发 Compose 和配置样例在对应任务中落到仓库根目录。crate 内的详细文件清单见 [MVP 实施清单](../features/scout-mvp/2026-05-17-work.md#file-map)。
+产品 skill 的维护源放在 `skills/`。ai-stack 安装的工程辅助 skill 由安装器单独维护。本机 Obsidian 资料库在仓库外，应用按配置定位。见[首版需求](../features/scout-mvp/design.md)与[剪藏格式](clippings.md)。
 
 ## 文档归属与状态
 
@@ -32,6 +29,6 @@ Cargo workspace、Rust 工具链、开发 Compose 和配置样例在对应任务
 
 ## 版本控制边界
 
-- 提交配置样例、迁移和构建所需的元数据。Cargo workspace 启用后提交 `Cargo.lock`，启用 SQLx 离线检查后提交 `.sqlx/` 元数据。
-- `.env`、`config.toml`、真实数据、运行文件和验收临时文件留在本地。文件型运行数据用 `.runtime/`，需要隔离的本地验收用 `.runtime-test/`。
+- 提交配置样例、数据迁移和构建所需的元数据。本机配置及浏览器凭据留在本地。
+- 正式索引使用仓库根目录的 `runtime/scout.sqlite3`。验收用 `.runtime-test/` 或独立临时目录，隔离数据库与测试资料库。
 - 可重建的文档产物放在主题的 `output/` 内，由相邻源文档或脚本说明输入和生成命令。

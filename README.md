@@ -1,12 +1,14 @@
 # Scout
 
-Scout 是一个自托管的个人阅读信息筛选工具。它计划从中英文文章中提取要点，与历史阅读内容对比，展示新增和补充信息，并附原文引句。
+Scout 帮你先看概要，再决定哪些文章值得细读。把公众号、X 状态或长文、普通网页的链接发给 Agent，由收录 skill 保存到 Obsidian，生成中文概要并打标签。macOS 客户端从本机资料库读取文章，支持筛选、预览和多篇概要对比。
 
-当前处于设计阶段。首期目标是走通文章提交、后台提取与判重，以及 Web 收件箱和文章详情。
+当前处于需求与设计阶段。计划用 SQLite 维护文章链接、资料库相对路径与标签，允许通过 Agent 对话和 Markdown 属性增加分类。
 
 | 文档 | 用途 |
 | --- | --- |
-| [MVP 设计稿](docs/features/scout-mvp/2026-05-17-design.md) | 产品范围、数据模型和处理流程 |
-| [后端 MVP 实施清单](docs/features/scout-mvp/2026-05-17-work.md) | 开发顺序、验证步骤和任务进度 |
+| [首版需求](docs/features/scout-mvp/design.md) | 从发送链接到决定是否细读的流程 |
+| [剪藏格式](docs/specs/clippings.md) | Obsidian 属性、图片目录和历史文章兼容 |
+| [标签设计](docs/features/scout-mvp/tags.md) | 预设分类、手工标签导入与历史重分类 |
+| [实施清单](docs/features/scout-mvp/work.md) | 依赖、验收条件和任务进度 |
 | [仓库结构规约](docs/specs/repository-layout.md) | 目录职责、文档层级和本地文件管理 |
 | [项目协作规约](AGENTS.md) | 项目边界、开发约定和交付要求 |
