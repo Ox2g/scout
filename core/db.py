@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,22 @@ from typing import Iterator
 from core.logging_utils import utc_now_iso
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+
+
+def _migration_statements(script: str) -> Iterator[str]:
+    """Split on SQLite statement boundaries, including triggers and quoted semicolons."""
+    start = 0
+    for end, char in enumerate(script, start=1):
+        if char == ";" and sqlite3.complete_statement(script[start:end]):
+            yield script[start:end]
+            start = end
+    if script[start:].strip():
+        yield script[start:]
+
+
+def _migration_authorizer(action: int, *_args: str | None) -> int:
+    # The migrator owns the transaction boundary for schema, marker and seed data.
+    return sqlite3.SQLITE_DENY if action in {sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT} else sqlite3.SQLITE_OK
 
 SEED_TOPIC_TAGS: list[dict[str, object]] = [
     {
@@ -87,10 +104,9 @@ class ScoutDatabase:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), timeout=self.busy_timeout_ms / 1000.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        conn.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout_ms)}")
-        conn.execute("PRAGMA journal_mode = WAL")
         try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            self._enable_wal(conn)
             yield conn
             conn.commit()
         except Exception:
@@ -99,10 +115,26 @@ class ScoutDatabase:
         finally:
             conn.close()
 
+    def _enable_wal(self, conn: sqlite3.Connection) -> None:
+        # The first transition from a new DB to WAL can return SQLITE_BUSY
+        # immediately even with a busy timeout on the connection.
+        deadline = time.monotonic() + self.busy_timeout_ms / 1000
+        while True:
+            try:
+                conn.execute("PRAGMA journal_mode = WAL").fetchone()
+                return
+            except sqlite3.OperationalError as exc:
+                error = getattr(exc, "sqlite_errorcode", 0) & 0xff
+                remaining = deadline - time.monotonic()
+                if error not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or remaining <= 0:
+                    raise
+                time.sleep(min(0.02, remaining))
+
     def migrate(self) -> None:
         migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
         now = utc_now_iso()
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -120,9 +152,14 @@ class ScoutDatabase:
                 if version in applied:
                     continue
                 sql_text = sql_file.read_text(encoding="utf-8")
-                conn.executescript(sql_text)
+                conn.set_authorizer(_migration_authorizer)
+                try:
+                    for statement in _migration_statements(sql_text):
+                        conn.execute(statement)
+                finally:
+                    conn.set_authorizer(None)
                 conn.execute(
-                    "INSERT OR IGNORE INTO schema_migrations (version, applied_at_utc) VALUES (?, ?)",
+                    "INSERT INTO schema_migrations (version, applied_at_utc) VALUES (?, ?)",
                     (version, now),
                 )
             self._seed_defaults(conn, now)

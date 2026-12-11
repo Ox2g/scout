@@ -1,11 +1,60 @@
+import concurrent.futures
+import shutil
+import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from core.db import ScoutDatabase, SEED_TOPIC_TAGS, SEED_FORMAT_TAGS
+from core.db import MIGRATIONS_DIR, ScoutDatabase, SEED_TOPIC_TAGS, SEED_FORMAT_TAGS
 
 
 class TestDatabaseMigrationsAndSeeds(unittest.TestCase):
+    def test_failed_migration_rolls_back_schema_changes_and_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            migration_dir = shutil.copytree(MIGRATIONS_DIR, root / "migrations")
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            faulty = migration_dir / "999_fixture.sql"
+            faulty.write_text("CREATE TABLE fixture (note TEXT);\nINSERT INTO absent VALUES ('test');", encoding="utf-8")
+
+            with patch("core.db.MIGRATIONS_DIR", migration_dir):
+                with self.assertRaises(sqlite3.OperationalError):
+                    db.migrate()
+                with db.connect() as conn:
+                    self.assertIsNone(conn.execute("SELECT name FROM sqlite_master WHERE name='fixture'").fetchone())
+                    self.assertIsNone(conn.execute("SELECT version FROM schema_migrations WHERE version='999_fixture'").fetchone())
+                faulty.write_text(
+                    "CREATE TABLE fixture (note TEXT); INSERT INTO fixture VALUES ('value;with semicolon');",
+                    encoding="utf-8",
+                )
+                db.migrate()
+            with db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT note FROM fixture").fetchone()[0], "value;with semicolon")
+                self.assertIsNotNone(conn.execute("SELECT version FROM schema_migrations WHERE version='999_fixture'").fetchone())
+
+    def test_concurrent_initializers_apply_each_migration_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            migration_dir = shutil.copytree(MIGRATIONS_DIR, root / "migrations")
+            (migration_dir / "999_fixture.sql").write_text(
+                "CREATE TABLE fixture (id INTEGER PRIMARY KEY); INSERT INTO fixture VALUES (1);",
+                encoding="utf-8",
+            )
+            barrier = threading.Barrier(6)
+
+            def migrate(_index):
+                barrier.wait(4)
+                ScoutDatabase(root / "scout.sqlite3").migrate()
+
+            with patch("core.db.MIGRATIONS_DIR", migration_dir):
+                with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                    list(pool.map(migrate, range(6), timeout=10))
+            with ScoutDatabase(root / "scout.sqlite3").connect() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM fixture").fetchone()[0], 1)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM policy_versions").fetchone()[0], 1)
     def test_initial_migration_and_idempotency(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "scout.sqlite3"
