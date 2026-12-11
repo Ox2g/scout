@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$(git rev-parse --show-toplevel)/.claude/hooks/ai-stack/project_hooks.py\"",
+            "timeout": 5
+          }
+        ],
+        "matcher": "Bash|Edit|Write|NotebookEdit|Worktree"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$(git rev-parse --show-toplevel)/.claude/hooks/ai-stack/branch_name_guard.py\"",
+            "timeout": 5
+          }
+        ],
+        "matcher": "^Bash$"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$(git rev-parse --show-toplevel)/.claude/hooks/ai-stack/project_hooks.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
