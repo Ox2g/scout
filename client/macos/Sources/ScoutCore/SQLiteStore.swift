@@ -59,22 +59,20 @@ public final class SQLiteStore {
         defer { sqlite3_close(db) }
 
         // First fetch active tags per article
-        var tagsByArticle: [String: [(name: String, kind: String)]] = [:]
+        var tagsByArticle: [String: [String]] = [:]
         let tagSQL = """
-            SELECT at.article_id, t.name, t.kind
+            SELECT at.article_id, t.name
             FROM article_tags at
             JOIN tags t ON t.id = at.tag_id
             WHERE at.suppressed = 0 AND t.status = 'active' AND t.kind != 'system'
-            ORDER BY t.kind DESC, t.name ASC
+            ORDER BY t.name ASC
             """
         var tagStmt: OpaquePointer?
         if sqlite3_prepare_v2(db, tagSQL, -1, &tagStmt, nil) == SQLITE_OK {
             defer { sqlite3_finalize(tagStmt) }
             while sqlite3_step(tagStmt) == SQLITE_ROW {
-                if let aid = columnText(tagStmt, 0),
-                   let name = columnText(tagStmt, 1),
-                   let kind = columnText(tagStmt, 2) {
-                    tagsByArticle[aid, default: []].append((name: name, kind: kind))
+                if let aid = columnText(tagStmt, 0), let name = columnText(tagStmt, 1) {
+                    tagsByArticle[aid, default: []].append(name)
                 }
             }
         }
@@ -102,10 +100,7 @@ public final class SQLiteStore {
         var results: [ArticleRecord] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             let id = columnText(stmt, 0) ?? ""
-            let tagEntries = tagsByArticle[id] ?? []
-            let topicTags = tagEntries.filter { $0.kind == "topic" }.map(\.name)
-            let formatTag = tagEntries.first(where: { $0.kind == "format" })?.name
-            let allTags = tagEntries.map(\.name)
+            let allTags = tagsByArticle[id] ?? []
 
             results.append(
                 ArticleRecord(
@@ -123,8 +118,6 @@ public final class SQLiteStore {
                     sourceType: columnText(stmt, 11) ?? "unknown",
                     retryReason: columnText(stmt, 12),
                     tags: allTags,
-                    topicTags: topicTags,
-                    formatTag: formatTag,
                     recommendationTier: columnText(stmt, 13) ?? "待总结",
                     recommendationRationale: columnText(stmt, 14) ?? "",
                     policyVersion: Int(sqlite3_column_int(stmt, 15)),
@@ -142,13 +135,13 @@ public final class SQLiteStore {
 
         let sql = """
             SELECT
-                t.id, t.name, t.kind, t.definition,
+                t.id, t.name, t.definition,
                 COUNT(DISTINCT CASE WHEN at.suppressed = 0 THEN at.article_id END) AS cnt
             FROM tags t
             LEFT JOIN article_tags at ON at.tag_id = t.id
             WHERE t.status = 'active' AND t.kind != 'system'
             GROUP BY t.id
-            ORDER BY CASE WHEN t.kind = 'topic' THEN 0 ELSE 1 END, cnt DESC, t.name ASC
+            ORDER BY cnt DESC, t.name ASC
             """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
@@ -162,9 +155,8 @@ public final class SQLiteStore {
                 TagItem(
                     id: columnText(stmt, 0) ?? "",
                     name: columnText(stmt, 1) ?? "",
-                    kind: columnText(stmt, 2) ?? "topic",
-                    definition: columnText(stmt, 3) ?? "",
-                    articleCount: Int(sqlite3_column_int(stmt, 4))
+                    definition: columnText(stmt, 2) ?? "",
+                    articleCount: Int(sqlite3_column_int(stmt, 3))
                 )
             )
         }
@@ -232,8 +224,8 @@ public final class SQLiteStore {
             let dedupeInput = "\(articleId)|tier_override|\(newTier)|\(reason.trimmingCharacters(in: .whitespacesAndNewlines))"
             let hash = SHA256.hash(data: Data(dedupeInput.utf8)).map { String(format: "%02x", $0) }.joined()
             let dedupeKey = String(hash.prefix(32))
-            let topicsJSON = String(data: (try? JSONSerialization.data(withJSONObject: article.topicTags)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
-            let signals = Self.inferSignals(title: article.title, summary: article.summary ?? "", formatTag: article.formatTag)
+            let topicsJSON = String(data: (try? JSONSerialization.data(withJSONObject: article.tags)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
+            let signals = Self.inferSignals(title: article.title, summary: article.summary ?? "", tags: article.tags)
             let signalsJSON = String(data: (try? JSONSerialization.data(withJSONObject: signals)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
             let fbId = "fb-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12))"
 
@@ -255,7 +247,9 @@ public final class SQLiteStore {
             sqlite3_bind_text(fbStmt, 5, newTier, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(fbStmt, 6, reason, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(fbStmt, 7, topicsJSON, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(fbStmt, 8, article.formatTag ?? "", -1, SQLITE_TRANSIENT)
+            // Preserve the optional field consumed by existing feedback and policy tooling.
+            let readingHints: Set<String> = ["动态", "观点", "教程", "案例", "研究", "工具发布"]
+            sqlite3_bind_text(fbStmt, 8, article.tags.first(where: readingHints.contains) ?? "", -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(fbStmt, 9, signalsJSON, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(fbStmt, 10, now, -1, SQLITE_TRANSIENT)
             sqlite3_step(fbStmt)
@@ -286,7 +280,7 @@ public final class SQLiteStore {
         sqlite3_step(stmt)
     }
 
-    private static func inferSignals(title: String, summary: String, formatTag: String?) -> [String] {
+    private static func inferSignals(title: String, summary: String, tags: [String]) -> [String] {
         let text = "\(title)\n\(summary)".lowercased()
         var signals: [String] = []
         let expKeywords = ["对照实验", "可复现", "实测", "消融", "基准评测", "benchmark"]
@@ -294,7 +288,7 @@ public final class SQLiteStore {
             signals.append("reproducible_experiment")
         }
         let newsKeywords = ["发布", "上线", "快讯", "宣布", "公告", "新版本"]
-        if formatTag == "工具发布" || newsKeywords.contains(where: { text.contains($0) }) {
+        if tags.contains("工具发布") || newsKeywords.contains(where: { text.contains($0) }) {
             signals.append("brief_release_news")
         }
         if ["综述", "对比", "盘点"].contains(where: { text.contains($0) }) {

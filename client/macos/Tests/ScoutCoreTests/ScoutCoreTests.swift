@@ -10,7 +10,7 @@ final class ScoutCoreTests: XCTestCase {
         return dir
     }
 
-    private func seedDatabase(at dbURL: URL, vaultURL: URL) throws {
+    private func seedDatabase(at dbURL: URL, vaultURL: URL, legacyFormatOnly: Bool = false) throws {
         // Initialize schema via Python core.db + synthetic fixtures so Swift tests validate real SQLite contract
         let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ScoutCoreTests
@@ -44,9 +44,18 @@ final class ScoutCoreTests: XCTestCase {
                 ids = [r['id'] for r in conn.execute('SELECT id FROM articles').fetchall()]
             for aid in ids:
                 rec_svc.recommend_article(aid)
+            if sys.argv[3] == "legacy":
+                with db.connect() as conn:
+                    conn.execute("UPDATE tags SET kind='format' WHERE name='工具发布'")
+                    conn.execute(
+                        "DELETE FROM article_tags WHERE article_id = (SELECT id FROM articles WHERE title=?) "
+                        "AND tag_id NOT IN (SELECT id FROM tags WHERE name IN ('clippings','工具发布'))",
+                        ("X状态-工具新版本快讯",),
+                    )
             """,
             vaultURL.path,
             dbURL.path,
+            legacyFormatOnly ? "legacy" : "current",
         ]
         try proc.run()
         proc.waitUntilExit()
@@ -88,6 +97,24 @@ final class ScoutCoreTests: XCTestCase {
         let comboFiltered = FilterEngine.apply(articles: articles, criteria: comboCriteria)
         XCTAssertEqual(comboFiltered.count, 1)
         XCTAssertEqual(comboFiltered.first?.recommendationTier, "精读")
+    }
+
+    func testLegacyLabelsCountAndFilterAsOrdinaryTags() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: dbURL, vaultURL: dir.appendingPathComponent("vault"), legacyFormatOnly: true)
+        let store = try SQLiteStore(dbPath: dbURL.path)
+        let article = try XCTUnwrap(store.fetchArticles().first { $0.title == "X状态-工具新版本快讯" })
+        XCTAssertEqual(article.tags, ["工具发布"])
+        XCTAssertFalse(article.isUncategorized)
+        let tags = try store.fetchTagsWithCounts()
+        let release = try XCTUnwrap(tags.firstIndex { $0.name == "工具发布" })
+        let empty = try XCTUnwrap(tags.firstIndex { $0.articleCount == 0 })
+        XCTAssertLessThan(release, empty)
+        var criteria = ArticleFilterCriteria()
+        criteria.selectedTagNames = ["工具发布"]
+        XCTAssertEqual(FilterEngine.apply(articles: [article], criteria: criteria).map(\.id), [article.id])
     }
 
     func testS10MarkdownPreviewImageResolutionAndOfflineFallback() throws {

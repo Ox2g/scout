@@ -15,8 +15,6 @@ public struct ArticleRecord: Identifiable, Hashable, Sendable {
     public let sourceType: String
     public let retryReason: String?
     public let tags: [String]
-    public let topicTags: [String]
-    public let formatTag: String?
     public let recommendationTier: String
     public let recommendationRationale: String
     public let policyVersion: Int
@@ -36,7 +34,7 @@ public struct ArticleRecord: Identifiable, Hashable, Sendable {
     }
 
     public var isUncategorized: Bool {
-        topicTags.isEmpty
+        tags.isEmpty
     }
 
     public var needsAttention: Bool {
@@ -47,7 +45,6 @@ public struct ArticleRecord: Identifiable, Hashable, Sendable {
 public struct TagItem: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
-    public let kind: String // topic | format
     public let definition: String
     public let articleCount: Int
 }

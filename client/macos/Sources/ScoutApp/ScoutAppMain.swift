@@ -57,20 +57,14 @@ struct MainWindowView: View {
                 }
             }
 
-            Section("主题标签（多选交集）") {
+            Section("标签（多选交集）") {
                 if !vm.criteria.selectedTagNames.isEmpty {
                     Button("清除已选标签 (\(vm.criteria.selectedTagNames.count))") {
                         vm.criteria.selectedTagNames.removeAll()
                     }
                     .font(.caption)
                 }
-                ForEach(vm.tags.filter { $0.kind == "topic" }) { tag in
-                    tagRow(tag)
-                }
-            }
-
-            Section("内容形式") {
-                ForEach(vm.tags.filter { $0.kind == "format" }) { tag in
+                ForEach(vm.tags) { tag in
                     tagRow(tag)
                 }
             }
