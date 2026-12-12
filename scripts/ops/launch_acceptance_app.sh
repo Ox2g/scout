@@ -41,19 +41,14 @@ fi
 "$PYTHON_BIN" -B "$REPO_ROOT/scripts/ops/setup_acceptance_env.py" --target-dir "$TARGET_DIR"
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd -P)"
 
-SWIFT_ARGS=(--package-path "$REPO_ROOT/client/macos")
-if [[ -n "${SCOUT_SWIFT_BUILD_DIR:-}" ]]; then
-  SWIFT_ARGS+=(--scratch-path "$SCOUT_SWIFT_BUILD_DIR")
-fi
-swift build "${SWIFT_ARGS[@]}"
-APP_BIN="$(swift build "${SWIFT_ARGS[@]}" --show-bin-path)/ScoutApp"
+APP_BUNDLE="$(bash "$SCRIPT_DIR/build_macos_app.sh")"
 
 export SCOUT_PYTHON="$PYTHON_BIN"
 export SCOUT_CONFIG_PATH="$TARGET_DIR/isolated.toml"
 export SCOUT_LOG_DIR="$TARGET_DIR/logs/app"
 export SCOUT_VAULT_SETTINGS="$TARGET_DIR/vault-settings.json"
 unset SCOUT_VAULT_ROOT SCOUT_DB_PATH
-exec "${APP_BIN}" \
+exec "$APP_BUNDLE/Contents/MacOS/ScoutApp" \
   --repo "${REPO_ROOT}" \
   --fallback-vault "${TARGET_DIR}/vault" \
   --fallback-db "${TARGET_DIR}/scout.sqlite3"

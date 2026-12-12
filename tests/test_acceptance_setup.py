@@ -1,4 +1,5 @@
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -80,14 +81,15 @@ class TestAcceptanceEnvironmentSetup(unittest.TestCase):
             stub.chmod(0o755)
             app = root / "ScoutApp"
             app.write_text(
-                '#!/bin/bash\nprintf "app-python=%s\\napp-config=%s\\napp-settings=%s\\n" "$SCOUT_PYTHON" "$SCOUT_CONFIG_PATH" "$SCOUT_VAULT_SETTINGS"\nprintf "%s\\n" "$@"\n',
+                '#!/bin/bash\nprintf "app-entry=%s\\napp-python=%s\\napp-config=%s\\napp-settings=%s\\n" "$0" "$SCOUT_PYTHON" "$SCOUT_CONFIG_PATH" "$SCOUT_VAULT_SETTINGS"\nprintf "%s\\n" "$@"\n',
                 encoding="utf-8",
             )
             app.chmod(0o755)
             repo = Path(__file__).resolve().parents[1]
             run = subprocess.run(
                 ["bash", str(repo / "scripts/ops/launch_acceptance_app.sh"), str(target)],
-                env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SCOUT_PYTHON": sys.executable, "SCOUT_TEST_BIN": str(root)},
+                env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SCOUT_PYTHON": sys.executable,
+                     "SCOUT_TEST_BIN": str(root), "SCOUT_SWIFT_BUILD_DIR": str(root / "build")},
                 text=True, capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(run.returncode, 0, run.stderr)
@@ -95,6 +97,14 @@ class TestAcceptanceEnvironmentSetup(unittest.TestCase):
             self.assertIn(f"app-config={target.resolve() / 'isolated.toml'}", run.stdout)
             self.assertIn(f"app-settings={target.resolve() / 'vault-settings.json'}", run.stdout)
             self.assertIn(f"--fallback-vault\n{target.resolve() / 'vault'}\n", run.stdout)
+            contents = root.resolve() / "build" / "Scout.app" / "Contents"
+            self.assertIn(f"app-entry={contents / 'MacOS' / 'ScoutApp'}", run.stdout)
+            with (contents / "Info.plist").open("rb") as info_file:
+                info = plistlib.load(info_file)
+            self.assertEqual(info["CFBundlePackageType"], "APPL")
+            self.assertEqual(info["CFBundleExecutable"], "ScoutApp")
+            icon = contents / "Resources" / info["CFBundleIconFile"]
+            self.assertEqual(icon.read_bytes()[:4], b"icns")
             self.assertEqual(note.read_text(encoding="utf-8"), "keep")
 
 
