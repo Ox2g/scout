@@ -249,13 +249,23 @@ struct MainWindowView: View {
                     if let created = article.createdDate {
                         Text("· \(created)")
                     }
-                    ForEach(Array(article.tags.prefix(3)), id: \.self) { t in
-                        Text("#\(t)")
-                    }
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+
+                if !article.tags.isEmpty {
+                    ArticleTagFlow {
+                        ForEach(article.tags, id: \.self) { tag in
+                            Text(tag)
+                                .font(.caption2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                        }
+                    }
+                }
             }
             .contentShape(Rectangle())
             .onTapGesture {
