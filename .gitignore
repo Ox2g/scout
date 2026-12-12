@@ -1,20 +1,28 @@
-# Local configuration and runtime
+# Local configuration
 .env
 .env.*
 !.env.example
 /config.toml
-/runtime/
-/.agents/skills/scout-clip
-/.agents/skills/scout-tags
-/.runtime/
-/.runtime-test/
 /.claude/settings.local.json
 
-# Local builds and macOS development
+# Scout runtime data and acceptance fixtures
+/runtime/
+/.runtime/
+/.runtime-test/
+
+# Locally installed Scout skills
+/.agents/skills/scout-clip
+/.agents/skills/scout-tags
+
+# macOS builds and Xcode user data
 /target/
 .build/
 DerivedData/
 xcuserdata/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
 
 # Reproducible documentation output
 /docs/**/output/
@@ -24,7 +32,3 @@ xcuserdata/
 /.vscode/
 *.swp
 .DS_Store
-
-# Python bytecode
-__pycache__/
-*.py[cod]
