@@ -22,6 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="scout", description="Scout local clipping, indexing, and recommendation CLI")
     parser.add_argument("--config", help="Path to config.toml")
     parser.add_argument("--vault", help="Override Obsidian vault root directory")
+    parser.add_argument("--clippings-subdir", help="Override the folder under the vault root")
     parser.add_argument("--db", help="Override SQLite database path")
     parser.add_argument("--log-dir", help="Override structured log directory")
     parser.add_argument("--trace-id", help="Trace ID propagated from caller")
@@ -89,7 +90,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    cfg = load_config(args.config, vault_root=args.vault, db_path=args.db, log_dir=args.log_dir)
+    cfg = load_config(
+        args.config, vault_root=args.vault, db_path=args.db, log_dir=args.log_dir,
+        clippings_subdir=args.clippings_subdir,
+    )
     logger = ScoutLogger(log_dir=cfg.log_dir)
     db = ScoutDatabase(cfg.db_path)
     db.migrate()
