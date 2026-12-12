@@ -139,7 +139,7 @@ class TestS03TagsSync(unittest.TestCase):
                 ).fetchone()
                 self.assertEqual(rel2["suppressed"], 1)
 
-    def test_vocabulary_classifier_picks_topics_and_single_format(self) -> None:
+    def test_vocabulary_classifier_picks_from_one_tag_list(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = ScoutDatabase(Path(tmp) / "scout.sqlite3")
             db.migrate()
@@ -149,10 +149,15 @@ class TestS03TagsSync(unittest.TestCase):
                 summary="作者分享了一个工程案例，介绍多阶段 Agent 任务交接清单、Harness Engineering 与自动化测试实践。",
                 body="本文详细复盘了智能体执行过程中的工具编排、任务交接、Spec 规格与 TDD 测试实践案例。",
             )
-            self.assertIn("AI 智能体", result.topics)
-            self.assertIn("软件工程", result.topics)
-            self.assertLessEqual(len(result.topics), 3)
-            self.assertEqual(result.content_format, "案例")
+            self.assertIn("AI 智能体", result.tags)
+            self.assertIn("软件工程", result.tags)
+            self.assertIn("案例", result.tags)
+            self.assertLessEqual(len(result.tags), 4)
+            combined = tag_service.classify_article(
+                title="案例复盘实战教程：手把手指南",
+                summary="案例复盘，手把手教程和指南。",
+            )
+            self.assertTrue({"教程", "案例"}.issubset(combined.tags))
 
 
 if __name__ == "__main__":

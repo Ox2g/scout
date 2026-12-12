@@ -7,7 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.db import MIGRATIONS_DIR, ScoutDatabase, SEED_TOPIC_TAGS, SEED_FORMAT_TAGS
+from core.db import MIGRATIONS_DIR, READING_HINT_TAGS, ScoutDatabase, SEED_TOPIC_TAGS
+from core.recommender import RecommendationService
+from core.tags_sync import TagSyncService
+from core.writer import ClippingPayload, ClippingWriter
 
 
 class TestDatabaseMigrationsAndSeeds(unittest.TestCase):
@@ -109,13 +112,44 @@ class TestDatabaseMigrationsAndSeeds(unittest.TestCase):
                     "SELECT version, is_active FROM policy_versions"
                 ).fetchall()
 
-            self.assertEqual(len(topic_rows), len(SEED_TOPIC_TAGS))
-            self.assertEqual({r["name"] for r in topic_rows}, {t["name"] for t in SEED_TOPIC_TAGS})
-            self.assertEqual({r["name"] for r in format_rows}, set(SEED_FORMAT_TAGS))
+            self.assertEqual({r["name"] for r in topic_rows}, {t["name"] for t in SEED_TOPIC_TAGS} | set(READING_HINT_TAGS))
+            self.assertEqual(format_rows, [])
             self.assertEqual({r["name"] for r in system_rows}, {"clippings"})
             self.assertEqual(len(policy_rows), 1)
             self.assertEqual(policy_rows[0]["version"], 1)
             self.assertEqual(policy_rows[0]["is_active"], 1)
+
+    def test_legacy_tag_keeps_its_id_article_and_reading_preference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_migrations = root / "old-migrations"
+            old_migrations.mkdir()
+            shutil.copy(MIGRATIONS_DIR / "001_initial_schema.sql", old_migrations)
+            db = ScoutDatabase(root / "scout.sqlite3")
+            with patch("core.db.MIGRATIONS_DIR", old_migrations):
+                db.migrate()
+            with db.connect() as conn:
+                conn.execute("UPDATE tags SET kind = 'format' WHERE name = '工具发布'")
+                old_id = conn.execute("SELECT id FROM tags WHERE name = '工具发布'").fetchone()[0]
+            tag_service = TagSyncService(db)
+            saved = ClippingWriter(db, root / "vault", tag_assign_hook=tag_service.assign_article_tags).save(
+                ClippingPayload("Fixture", "https://example.org/tool", "说明", summary="说明新增功能。", tags=["工具发布"])
+            )
+            service = RecommendationService(db)
+            service.add_explicit_preference(
+                statement="工具发布只需了解", content_formats=["工具发布"],
+                direction="pin_tier", target_tier="仅需了解",
+            )
+
+            db.migrate()
+
+            with db.connect() as conn:
+                entry = conn.execute(
+                    "SELECT t.id, t.kind FROM tags t JOIN article_tags a ON a.tag_id=t.id "
+                    "WHERE a.article_id=? AND t.name='工具发布'", (saved.article_id,),
+                ).fetchone()
+                self.assertEqual(tuple(entry), (old_id, "topic"))
+            self.assertEqual(service.recommend_article(saved.article_id).tier, "仅需了解")
 
 
 if __name__ == "__main__":

@@ -85,7 +85,7 @@ SEED_TOPIC_TAGS: list[dict[str, object]] = [
     },
 ]
 
-SEED_FORMAT_TAGS: list[str] = ["动态", "观点", "教程", "案例", "研究", "工具发布"]
+READING_HINT_TAGS: list[str] = ["动态", "观点", "教程", "案例", "研究", "工具发布"]
 
 
 class ScoutDatabase:
@@ -206,15 +206,15 @@ class ScoutDatabase:
                 ),
             )
 
-        # Seed format tags
-        for fmt in SEED_FORMAT_TAGS:
-            tag_id = f"tag-format-{uuid.uuid5(uuid.NAMESPACE_DNS, fmt).hex[:12]}"
+        # Retain the stable IDs used by earlier databases and their article links.
+        for name in READING_HINT_TAGS:
+            tag_id = f"tag-format-{uuid.uuid5(uuid.NAMESPACE_DNS, name).hex[:12]}"
             conn.execute(
                 """
                 INSERT OR IGNORE INTO tags (id, name, kind, definition, aliases_json, examples_json, status, taxonomy_version, created_at_utc, updated_at_utc)
-                VALUES (?, ?, 'format', ?, '[]', '[]', 'active', 1, ?, ?)
+                VALUES (?, ?, 'topic', '', '[]', '[]', 'active', 1, ?, ?)
                 """,
-                (tag_id, fmt, f"内容形式：{fmt}", now, now),
+                (tag_id, name, now, now),
             )
 
         # Seed initial recommendation policy version 1

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from core.db import ScoutDatabase
 from core.logging_utils import utc_now_iso
 
-_FORMAT_SIGNALS: dict[str, list[str]] = {
+_TAG_KEYWORDS: dict[str, list[str]] = {
     "工具发布": ["发布", "上线", "release", "v1.", "v2.", "v3.", "新版本", "推出新工具", "开源发布"],
     "研究": ["对照实验", "实验设计", "论文", "ablation", "benchmark", "基准评测", "研究", "消融"],
     "案例": ["案例", "复盘", "实战", "落地", "经验", "交接清单", "生产实践", "case study"],
@@ -30,8 +30,7 @@ def normalize_tag_name(raw: str) -> str:
 
 @dataclass
 class ClassificationResult:
-    topics: list[str] = field(default_factory=list)
-    content_format: str | None = None
+    tags: list[str] = field(default_factory=list)
     rationale: dict[str, str] = field(default_factory=dict)
 
 
@@ -254,28 +253,24 @@ class TagSyncService:
         summary: str | None = None,
         body: str = "",
     ) -> ClassificationResult:
-        """Selects 0-3 topic tags and at most 1 format tag from active SQLite vocabulary."""
+        """Selects up to four tags from the same active vocabulary."""
         title_low = (title or "").lower()
         summary_low = (summary or "").lower()
         body_low = (body or "").lower()
 
         with self.db.connect() as conn:
-            topic_rows = conn.execute(
-                "SELECT id, name, definition, aliases_json, examples_json FROM tags WHERE kind = 'topic' AND status = 'active'"
-            ).fetchall()
-            format_rows = conn.execute(
-                "SELECT name FROM tags WHERE kind = 'format' AND status = 'active'"
+            tag_rows = conn.execute(
+                "SELECT name, definition, aliases_json FROM tags WHERE kind != 'system' AND status = 'active'"
             ).fetchall()
 
-        active_formats = {r["name"] for r in format_rows}
-        scored_topics: list[tuple[int, str, list[str]]] = []
+        scored_tags: list[tuple[int, str, list[str]]] = []
 
-        for row in topic_rows:
+        for row in tag_rows:
             name = row["name"]
             aliases = json.loads(row["aliases_json"] or "[]")
             definition = row["definition"] or ""
             # Build meaningful lexical cues from name, aliases, and definition clauses
-            cues: list[str] = [name]
+            cues: list[str] = [name, *_TAG_KEYWORDS.get(name, [])]
             cues.extend(str(a) for a in aliases if str(a).strip())
             for token in re.split(r"[、，,。；;\s/]+", definition):
                 tok = token.strip()
@@ -306,40 +301,11 @@ class TagSyncService:
 
             # Require score >= 2 so a single passing mention in body does not over-tag
             if score >= 2:
-                scored_topics.append((score, name, hits))
+                scored_tags.append((score, name, hits))
 
-        scored_topics.sort(key=lambda item: (-item[0], item[1]))
-        chosen_topics = [name for _, name, _ in scored_topics[:3]]
-        rationale = {
-            name: f"命中主题线索：{', '.join(hits[:4])}"
-            for _, name, hits in scored_topics[:3]
-        }
-
-        # Pick at most 1 content format
-        best_fmt: str | None = None
-        best_fmt_score = 0
-        for fmt_name, signals in _FORMAT_SIGNALS.items():
-            if fmt_name not in active_formats:
-                continue
-            fscore = 0
-            for sig in signals:
-                s_low = sig.lower()
-                if s_low in title_low:
-                    fscore += 3
-                if s_low in summary_low:
-                    fscore += 2
-                if s_low in body_low:
-                    fscore += 1
-            if fscore > best_fmt_score:
-                best_fmt_score = fscore
-                best_fmt = fmt_name
-
-        chosen_format = best_fmt if best_fmt_score >= 2 else None
-        if chosen_format:
-            rationale[chosen_format] = f"内容形式归类为「{chosen_format}」"
-
+        scored_tags.sort(key=lambda item: (-item[0], item[1]))
+        selected = scored_tags[:4]
         return ClassificationResult(
-            topics=chosen_topics,
-            content_format=chosen_format,
-            rationale=rationale,
+            tags=[name for _, name, _ in selected],
+            rationale={name: f"命中标签线索：{', '.join(hits[:4])}" for _, name, hits in selected},
         )

@@ -244,9 +244,7 @@ class ScoutClipper:
                 summary=summary,
                 body=extracted.body_markdown,
             )
-            chosen_tags = list(cls.topics)
-            if cls.content_format:
-                chosen_tags.append(cls.content_format)
+            chosen_tags = cls.tags
 
         save_res = self.writer.save(
             ClippingPayload(

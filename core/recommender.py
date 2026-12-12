@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from core.db import ScoutDatabase
+from core.db import READING_HINT_TAGS, ScoutDatabase
 from core.logging_utils import ScoutLogger, utc_now_iso
 
 TIER_DEEP = "精读"
@@ -113,15 +113,17 @@ class RecommendationService:
             raise KeyError(f"article not found: {article_id}")
         tag_rows = conn.execute(
             """
-            SELECT t.name, t.kind
+            SELECT t.name
             FROM article_tags at JOIN tags t ON t.id = at.tag_id
             WHERE at.article_id = ? AND at.suppressed = 0 AND t.status = 'active'
+              AND t.kind != 'system'
+            ORDER BY t.name
             """,
             (article_id,),
         ).fetchall()
-        topics = [r["name"] for r in tag_rows if r["kind"] == "topic"]
-        formats = [r["name"] for r in tag_rows if r["kind"] == "format"]
-        content_format = formats[0] if formats else ""
+        topics = [r["name"] for r in tag_rows]
+        # Historical feedback has a single optional format field. Match preferences against all tags below.
+        content_format = next((name for name in topics if name in READING_HINT_TAGS), "")
         signals = extract_evidence_signals(art["title"], art["summary"] or "", content_format)
         return {
             "article": art,
@@ -621,7 +623,6 @@ class RecommendationService:
         now_dt: dt.datetime,
     ) -> tuple[str, str, dict[str, Any]]:
         topics: list[str] = ctx["topics"]
-        fmt: str = ctx["content_format"]
         signals: list[str] = ctx["signals"]
         summary: str = ctx["article"]["summary"] or ""
 
@@ -638,7 +639,7 @@ class RecommendationService:
             p_ev = (pref["evidence_preference"] or "").strip()
 
             topic_match = not p_topics or bool(set(p_topics) & set(topics))
-            fmt_match = not p_formats or (fmt in p_formats)
+            fmt_match = not p_formats or bool(set(p_formats) & set(topics))
             ev_match = not p_ev or (p_ev in signals or p_ev.lower() in summary.lower())
             if topic_match and fmt_match and ev_match:
                 if pref["direction"] == "pin_tier" and pref["target_tier"] in VALID_TIERS:
@@ -660,7 +661,7 @@ class RecommendationService:
             r_sig = rule.get("evidence_signal", "")
             if r_topic != "*" and r_topic not in topics:
                 continue
-            if r_fmt and r_fmt != fmt:
+            if r_fmt and r_fmt not in topics:
                 continue
             if r_sig and r_sig not in signals:
                 continue
@@ -672,7 +673,7 @@ class RecommendationService:
             best = matched_rules[0][1]
             chosen = best["target_tier"]
             rationale = (
-                f"依据近期反馈学习到的内容形式与证据偏好（{best['description']}），"
+                f"依据近期反馈学习到的标签与证据偏好（{best['description']}），"
                 f"本篇命中相关特征，建议「{chosen}」。"
             )
             return chosen, rationale, {"source": "learned_policy", "rule_key": best["rule_key"], "policy_version": int(policy["version"])}
@@ -686,13 +687,13 @@ class RecommendationService:
                 f"{prefix}概要包含实测数据、对照实验或可复用工程案例，建议精读实验设计与细节。",
                 {"source": "cold_start_content", "signals": signals},
             )
-        if "survey_overview" in signals or fmt in {"教程", "观点"}:
+        if "survey_overview" in signals or {"教程", "观点"}.intersection(topics):
             return (
                 TIER_SKIM,
                 f"{prefix}概要属于综述、教程或方案对比，可快速略读核心结论与差异段落。",
                 {"source": "cold_start_content", "signals": signals},
             )
-        if "brief_release_news" in signals or fmt in {"工具发布", "动态"}:
+        if "brief_release_news" in signals or {"工具发布", "动态"}.intersection(topics):
             return (
                 TIER_FYI,
                 f"{prefix}概要已覆盖发布与动态要点且缺乏实测证据，仅需了解即可。",
