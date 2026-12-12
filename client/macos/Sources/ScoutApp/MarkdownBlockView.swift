@@ -4,35 +4,29 @@ import SwiftUI
 
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
+    var loadsImages = true
 
     @ViewBuilder
     var body: some View {
         switch block {
         case let .heading(_, level, text):
-            Text(text)
+            markdownText(text)
                 .font(level == 1 ? .title2.bold() : (level == 2 ? .title3.bold() : .headline))
                 .padding(.top, 6)
                 .textSelection(.enabled)
 
         case let .paragraph(_, text):
-            if let attr = try? AttributedString(markdown: text) {
-                Text(attr)
-                    .font(.body)
-                    .lineSpacing(5)
-                    .textSelection(.enabled)
-            } else {
-                Text(text)
-                    .font(.body)
-                    .lineSpacing(5)
-                    .textSelection(.enabled)
-            }
+            markdownText(text)
+                .font(.body)
+                .lineSpacing(5)
+                .textSelection(.enabled)
 
         case let .blockquote(_, text):
             HStack(spacing: 10) {
                 Rectangle()
                     .fill(Color.accentColor.opacity(0.5))
                     .frame(width: 3)
-                Text(text)
+                markdownText(text)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
@@ -62,15 +56,13 @@ struct MarkdownBlockView: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(bullet)
                     .foregroundStyle(.secondary)
-                if let attr = try? AttributedString(markdown: text) {
-                    Text(attr).textSelection(.enabled)
-                } else {
-                    Text(text).textSelection(.enabled)
-                }
+                markdownText(text).textSelection(.enabled)
             }
 
         case let .localImage(res):
-            if let url = res.resolvedURL, let nsImage = NSImage(contentsOf: url) {
+            if !loadsImages {
+                imageReference((res.rawTarget as NSString).lastPathComponent)
+            } else if let url = res.resolvedURL, let nsImage = NSImage(contentsOf: url) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .scaledToFit()
@@ -90,7 +82,9 @@ struct MarkdownBlockView: View {
             }
 
         case let .remoteImage(_, alt, urlString):
-            if let url = URL(string: urlString) {
+            if !loadsImages {
+                imageReference(alt)
+            } else if let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(image):
@@ -116,6 +110,20 @@ struct MarkdownBlockView: View {
                 remoteImageFallback(alt: alt, urlString: urlString)
             }
         }
+    }
+
+    private func markdownText(_ text: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        if let attributed = try? AttributedString(markdown: text, options: options) {
+            return Text(attributed)
+        }
+        return Text(text)
+    }
+
+    private func imageReference(_ label: String) -> some View {
+        Label(label.isEmpty ? "图片" : label, systemImage: "photo")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     private func remoteImageFallback(alt: String, urlString: String) -> some View {

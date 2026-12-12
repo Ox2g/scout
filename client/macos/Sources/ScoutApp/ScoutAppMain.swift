@@ -272,6 +272,7 @@ struct MainWindowView: View {
             }
         }
         .padding(.vertical, 4)
+        .modifier(ArticleSummaryHover(summary: article.summary))
     }
 
     @ViewBuilder
