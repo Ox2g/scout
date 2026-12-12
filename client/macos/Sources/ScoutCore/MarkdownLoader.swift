@@ -151,7 +151,23 @@ public enum MarkdownLoader {
         return (fields, body)
     }
 
+    public static func summaryBlocks(_ summary: String?) -> [MarkdownBlock] {
+        guard let summary else { return [] }
+        return parseBlocks(body: summary) { target in
+            LocalImageResolution(rawTarget: target, resolvedURL: nil, errorMessage: nil)
+        }
+    }
+
     static func parseBlocks(body: String, vaultRoot: URL, articleRelativePath: String) -> [MarkdownBlock] {
+        parseBlocks(body: body) { target in
+            resolveObsidianEmbed(vaultRoot: vaultRoot, articleRelativePath: articleRelativePath, target: target)
+        }
+    }
+
+    private static func parseBlocks(
+        body: String,
+        resolveLocalImage: (String) -> LocalImageResolution
+    ) -> [MarkdownBlock] {
         let lines = body.components(separatedBy: .newlines)
         var blocks: [MarkdownBlock] = []
         var idx = 0
@@ -187,8 +203,7 @@ public enum MarkdownLoader {
             // Obsidian local image embed ![[...]]
             if trimmed.hasPrefix("![[") && trimmed.hasSuffix("]]") {
                 let target = String(trimmed.dropFirst(3).dropLast(2))
-                let res = resolveObsidianEmbed(vaultRoot: vaultRoot, articleRelativePath: articleRelativePath, target: target)
-                blocks.append(.localImage(res))
+                blocks.append(.localImage(resolveLocalImage(target)))
                 idx += 1
                 continue
             }
