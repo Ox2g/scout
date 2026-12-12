@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from core.cli import build_parser
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
 from core.recommender import RecommendationService
@@ -11,6 +12,14 @@ from core.writer import ClippingPayload, ClippingWriter
 
 
 class TestS13AndS14Recommendations(unittest.TestCase):
+    def test_preference_cli_accepts_one_tag_list_and_keeps_old_arguments(self) -> None:
+        parser = build_parser()
+        base = ["prefer", "优先看教程", "--direction", "boost"]
+        current = parser.parse_args([*base, "--tags", "AI 智能体,教程"])
+        self.assertEqual(current.topics, "AI 智能体,教程")
+        old = parser.parse_args([*base, "--topics", "AI 智能体", "--formats", "教程"])
+        self.assertEqual((old.topics, old.formats), ("AI 智能体", "教程"))
+
     def _save_article(
         self,
         writer: ClippingWriter,

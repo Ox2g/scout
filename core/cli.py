@@ -53,8 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     pref_p = sub.add_parser("prefer", help="Record an explicit reading preference")
     pref_p.add_argument("statement", help="User preference statement")
-    pref_p.add_argument("--topics", default="", help="Comma-separated topic tags")
-    pref_p.add_argument("--formats", default="", help="Comma-separated content format tags")
+    pref_p.add_argument("--tags", "--topics", dest="topics", default="", help="Comma-separated tags")
+    pref_p.add_argument("--formats", default="", help=argparse.SUPPRESS)
     pref_p.add_argument("--direction", default="boost", choices=["boost", "demote", "pin_tier"])
     pref_p.add_argument("--target-tier", default="精读", choices=["精读", "略读", "仅需了解"])
     pref_p.add_argument("--valid-until", help="Optional UTC ISO-8601 expiry timestamp")
