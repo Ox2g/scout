@@ -80,7 +80,7 @@ class TestAcceptanceEnvironmentSetup(unittest.TestCase):
             stub.chmod(0o755)
             app = root / "ScoutApp"
             app.write_text(
-                '#!/bin/bash\nprintf "app-python=%s\\napp-config=%s\\n" "$SCOUT_PYTHON" "$SCOUT_CONFIG_PATH"\n',
+                '#!/bin/bash\nprintf "app-python=%s\\napp-config=%s\\napp-settings=%s\\n" "$SCOUT_PYTHON" "$SCOUT_CONFIG_PATH" "$SCOUT_VAULT_SETTINGS"\nprintf "%s\\n" "$@"\n',
                 encoding="utf-8",
             )
             app.chmod(0o755)
@@ -93,6 +93,8 @@ class TestAcceptanceEnvironmentSetup(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn(f"app-python={sys.executable}", run.stdout)
             self.assertIn(f"app-config={target.resolve() / 'isolated.toml'}", run.stdout)
+            self.assertIn(f"app-settings={target.resolve() / 'vault-settings.json'}", run.stdout)
+            self.assertIn(f"--fallback-vault\n{target.resolve() / 'vault'}\n", run.stdout)
             self.assertEqual(note.read_text(encoding="utf-8"), "keep")
 
 

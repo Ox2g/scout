@@ -51,7 +51,9 @@ APP_BIN="$(swift build "${SWIFT_ARGS[@]}" --show-bin-path)/ScoutApp"
 export SCOUT_PYTHON="$PYTHON_BIN"
 export SCOUT_CONFIG_PATH="$TARGET_DIR/isolated.toml"
 export SCOUT_LOG_DIR="$TARGET_DIR/logs/app"
+export SCOUT_VAULT_SETTINGS="$TARGET_DIR/vault-settings.json"
+unset SCOUT_VAULT_ROOT SCOUT_DB_PATH
 exec "${APP_BIN}" \
   --repo "${REPO_ROOT}" \
-  --vault "${TARGET_DIR}/vault" \
-  --db "${TARGET_DIR}/scout.sqlite3"
+  --fallback-vault "${TARGET_DIR}/vault" \
+  --fallback-db "${TARGET_DIR}/scout.sqlite3"

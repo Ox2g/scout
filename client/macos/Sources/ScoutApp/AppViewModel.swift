@@ -4,8 +4,10 @@ import SwiftUI
 
 @MainActor
 final class AppViewModel: ObservableObject {
-    @Published var vaultRoot: URL
-    @Published var dbPath: String
+    @Published private(set) var vault: VaultSelection
+    @Published private(set) var isScanning = false
+    @Published var showsVaultSettings = false
+    @Published var vaultSettingsError: String?
     @Published var allArticles: [ArticleRecord] = []
     @Published var tags: [TagItem] = []
     @Published var criteria: ArticleFilterCriteria = {
@@ -27,13 +29,24 @@ final class AppViewModel: ObservableObject {
 
     private var store: SQLiteStore?
     private var openedArticleIDs: Set<String> = []
-    private let repoRoot: URL?
+    private let repoRoot: URL
+    private let vaultSettings: VaultSettings
+    private let launchVault: VaultSelection
+    private var usesSelectedClippings: Bool
 
-    init(vaultRoot: URL, dbPath: String, repoRoot: URL? = nil) {
-        self.vaultRoot = vaultRoot
-        self.dbPath = dbPath
+    init(repoRoot: URL, launchVault: VaultSelection, vaultSettings: VaultSettings, useSavedVault: Bool) {
         self.repoRoot = repoRoot
-        self.reload()
+        self.launchVault = launchVault
+        self.vaultSettings = vaultSettings
+        let result = Result { useSavedVault ? try vaultSettings.load() : nil }
+        let saved = try? result.get()
+        vault = saved ?? launchVault
+        usesSelectedClippings = saved != nil
+        if saved != nil { criteria = ArticleFilterCriteria() }
+        reload()
+        if case .failure = result {
+            errorMessage = "无法读取 Vault 配置，请在「资料库 → 配置 Vault…」重新选择。"
+        }
     }
 
     var filteredArticles: [ArticleRecord] {
@@ -74,12 +87,10 @@ final class AppViewModel: ObservableObject {
     func reload() {
         errorMessage = nil
         do {
-            let s = try SQLiteStore(dbPath: dbPath)
-            self.store = s
-            self.allArticles = try s.fetchArticles()
-            self.tags = try s.fetchTagsWithCounts()
+            let index = try IndexContents(vault)
+            installIndex(index)
             if let currentId = selectedArticleID, let art = allArticles.first(where: { $0.id == currentId }) {
-                self.loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vaultRoot, article: art)
+                self.loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: art)
             } else if let first = filteredArticles.first {
                 selectArticle(first)
             } else {
@@ -90,10 +101,28 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    private struct IndexContents {
+        let store: SQLiteStore
+        let articles: [ArticleRecord]
+        let tags: [TagItem]
+
+        init(_ vault: VaultSelection) throws {
+            store = try SQLiteStore(dbPath: vault.databasePath)
+            articles = try store.fetchArticles()
+            tags = try store.fetchTagsWithCounts()
+        }
+    }
+
+    private func installIndex(_ index: IndexContents) {
+        store = index.store
+        allArticles = index.articles
+        tags = index.tags
+    }
+
     func selectArticle(_ article: ArticleRecord) {
         selectedArticleID = article.id
         isComparing = false
-        loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vaultRoot, article: article)
+        loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: article)
         if let store {
             let eventType = openedArticleIDs.contains(article.id) ? "article_revisit" : "article_open"
             openedArticleIDs.insert(article.id)
@@ -144,10 +173,63 @@ final class AppViewModel: ObservableObject {
     }
 
     func rescanVault() {
-        guard let repoRoot else {
-            reload()
-            return
+        guard !isScanning else { return }
+        isScanning = true
+        Task {
+            defer { isScanning = false }
+            do {
+                if usesSelectedClippings {
+                    _ = try vaultSettings.selection(for: vault.clippingsDirectory.path, current: vault)
+                }
+                try await scan(vault, useSelectedClippings: usesSelectedClippings)
+                reload()
+                if errorMessage == nil {
+                    statusBanner = "资料库重新扫描完成，已同步最新路径、概要与手工标签。"
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
+    }
+
+    func openVaultSettings() {
+        vaultSettingsError = nil
+        showsVaultSettings = true
+    }
+
+    func configureVault(path: String) async -> Bool {
+        guard !isScanning else { return false }
+        isScanning = true
+        vaultSettingsError = nil
+        defer { isScanning = false }
+        do {
+            let selected = try vaultSettings.selection(for: path, current: vault)
+            let target = selected.clippingsDirectory == launchVault.clippingsDirectory ? launchVault : selected
+            try await scan(target, useSelectedClippings: true)
+            _ = try vaultSettings.selection(for: target.clippingsDirectory.path, current: target)
+            let index = try IndexContents(target)
+            try vaultSettings.save(target)
+
+            vault = target
+            usesSelectedClippings = true
+            criteria = ArticleFilterCriteria()
+            customRangeEnabled = false
+            selectedArticleID = nil
+            multiSelectedIDs.removeAll()
+            openedArticleIDs.removeAll()
+            isComparing = false
+            loadedDocument = nil
+            errorMessage = nil
+            installIndex(index)
+            statusBanner = "已切换资料库并索引 \(index.articles.count) 篇文章。"
+            return true
+        } catch {
+            vaultSettingsError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func scan(_ target: VaultSelection, useSelectedClippings: Bool) async throws {
         let proc = Process()
         let environment = ProcessInfo.processInfo.environment
         var arguments: [String] = []
@@ -163,22 +245,36 @@ final class AppViewModel: ObservableObject {
             arguments += ["--config", config]
         }
         arguments += [
-            "--vault", vaultRoot.path,
-            "--db", dbPath,
-            "scan",
+            "--vault", target.vaultRoot.path,
+            "--db", target.databasePath,
         ]
+        if useSelectedClippings {
+            let logDirectory = URL(fileURLWithPath: target.databasePath)
+                .deletingLastPathComponent().appendingPathComponent("logs/app")
+            arguments += ["--clippings-subdir", target.clippingsDirectory.lastPathComponent, "--log-dir", logDirectory.path]
+        }
+        arguments.append("scan")
         proc.arguments = arguments
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-            if proc.terminationStatus == 0 {
-                statusBanner = "资料库重新扫描完成，已同步最新路径、概要与手工标签。"
-            } else {
-                errorMessage = "重新扫描退出码 \(proc.terminationStatus)。请检查资料库设置与 Python 3.11+。"
+        let status = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
+            proc.terminationHandler = { process in continuation.resume(returning: process.terminationStatus) }
+            do {
+                try proc.run()
+            } catch {
+                continuation.resume(throwing: error)
             }
-            reload()
-        } catch {
-            errorMessage = "触发重新扫描失败：\(error.localizedDescription)"
+        }
+        guard status == 0 else {
+            throw ScanError.failed(status)
+        }
+    }
+
+    private enum ScanError: LocalizedError {
+        case failed(Int32)
+
+        var errorDescription: String? {
+            switch self {
+            case let .failed(status): return "扫描失败（退出码 \(status)），请检查资料库权限和 Python 3.11+。"
+            }
         }
     }
 }

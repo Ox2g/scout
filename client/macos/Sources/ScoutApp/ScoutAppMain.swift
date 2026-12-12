@@ -31,8 +31,10 @@ struct MainWindowView: View {
                     Label("重新扫描", systemImage: "arrow.clockwise")
                 }
                 .help("重新扫描本地 Obsidian 剪藏与手工标签")
+                .disabled(vm.isScanning)
             }
         }
+        .sheet(isPresented: $vm.showsVaultSettings) { VaultSettingsView(vm: vm) }
         .frame(minWidth: 1080, minHeight: 680)
     }
 
@@ -305,18 +307,25 @@ struct ScoutDesktopApp: App {
             ?? env["SCOUT_REPO_ROOT"].map { URL(fileURLWithPath: $0) }
             ?? cwd
 
-        let vaultPath = argValue("--vault")
-            ?? env["SCOUT_VAULT_ROOT"]
+        let explicitVault = argValue("--vault") ?? env["SCOUT_VAULT_ROOT"]
+        let explicitDatabase = argValue("--db") ?? env["SCOUT_DB_PATH"]
+        let vaultPath = explicitVault ?? argValue("--fallback-vault")
             ?? repoRoot.appendingPathComponent(".runtime-test/acceptance/vault").path
-        let dbPath = argValue("--db")
-            ?? env["SCOUT_DB_PATH"]
+        let dbPath = explicitDatabase ?? argValue("--fallback-db")
             ?? repoRoot.appendingPathComponent(".runtime-test/acceptance/scout.sqlite3").path
+        let settingsFile = env["SCOUT_VAULT_SETTINGS"].map { URL(fileURLWithPath: $0) }
+            ?? repoRoot.appendingPathComponent("runtime/vault-settings.json")
+        let launchVault = VaultSelection(
+            clippingsDirectory: URL(fileURLWithPath: vaultPath).appendingPathComponent("Clippings", isDirectory: true),
+            databasePath: URL(fileURLWithPath: dbPath).standardizedFileURL.path
+        )
 
         _vm = StateObject(
             wrappedValue: AppViewModel(
-                vaultRoot: URL(fileURLWithPath: vaultPath),
-                dbPath: dbPath,
-                repoRoot: repoRoot
+                repoRoot: repoRoot,
+                launchVault: launchVault,
+                vaultSettings: VaultSettings(file: settingsFile),
+                useSavedVault: explicitVault == nil && explicitDatabase == nil
             )
         )
     }
@@ -330,5 +339,11 @@ struct ScoutDesktopApp: App {
                 }
         }
         .defaultSize(width: 1220, height: 760)
+        .commands {
+            CommandMenu("资料库") {
+                Button("配置 Vault…") { vm.openVaultSettings() }
+                    .disabled(vm.isScanning)
+            }
+        }
     }
 }
