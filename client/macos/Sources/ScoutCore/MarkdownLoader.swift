@@ -250,7 +250,8 @@ public enum MarkdownLoader {
             while idx < lines.count {
                 let nxt = lines[idx].trimmingCharacters(in: .whitespaces)
                 if nxt.isEmpty || nxt.hasPrefix("#") || nxt.hasPrefix("```") || nxt.hasPrefix(">") ||
-                    nxt.hasPrefix("![[") || nxt.hasPrefix("- ") || nxt.hasPrefix("* ") || matchRemoteImage(nxt) != nil {
+                    nxt.hasPrefix("![[") || nxt.hasPrefix("- ") || nxt.hasPrefix("* ") ||
+                    nxt.hasPrefix("1. ") || matchRemoteImage(nxt) != nil {
                     break
                 }
                 paraLines.append(nxt)
