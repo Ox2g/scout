@@ -47,14 +47,8 @@ struct MainWindowView: View {
                 scopeRow(title: "待补资料", icon: "exclamationmark.circle", count: vm.needsAttentionCount, scope: .needsAttention)
             }
 
-            Section("收藏日期范围") {
-                Toggle("按区间筛选", isOn: $vm.customRangeEnabled)
-                if vm.customRangeEnabled {
-                    DatePicker("起", selection: $vm.customStartDate, displayedComponents: .date)
-                        .datePickerStyle(.compact)
-                    DatePicker("止", selection: $vm.customEndDate, displayedComponents: .date)
-                        .datePickerStyle(.compact)
-                }
+            Section("收藏日期") {
+                CollectionDateControl(selection: $vm.collectionDateFilter)
             }
 
             Section("标签（多选交集）") {
@@ -73,10 +67,13 @@ struct MainWindowView: View {
     }
 
     private func scopeRow(title: String, icon: String, count: Int, scope: SidebarScope) -> some View {
-        let isActive = !vm.customRangeEnabled && vm.criteria.scope == scope
+        let isActive: Bool = switch scope {
+        case .today: vm.criteria.scope == .all && vm.collectionDateFilter == .today
+        case .all: vm.criteria.scope == .all && vm.collectionDateFilter == .all
+        default: vm.criteria.scope == scope
+        }
         return Button {
-            vm.customRangeEnabled = false
-            vm.criteria.scope = scope
+            vm.selectScope(scope)
         } label: {
             HStack {
                 Label(title, systemImage: icon)
@@ -172,11 +169,12 @@ struct MainWindowView: View {
                     Image(systemName: "doc.text.magnifyingglass")
                         .font(.largeTitle)
                         .foregroundStyle(.secondary)
-                    Text(vm.criteria.scope == .today ? "今天暂无收录文章" : "当前筛选条件下没有文章")
+                    Text(vm.collectionDateFilter == .today && vm.criteria.scope == .all
+                         ? "今天暂无收录文章" : "当前筛选条件下没有文章")
                         .foregroundStyle(.secondary)
-                    if vm.criteria.scope == .today && !vm.allArticles.isEmpty {
+                    if vm.collectionDateFilter == .today && vm.criteria.scope == .all && !vm.allArticles.isEmpty {
                         Button("查看全部 \(vm.allArticles.count) 篇文章") {
-                            vm.criteria.scope = .all
+                            vm.selectScope(.all)
                         }
                         .buttonStyle(.bordered)
                     }

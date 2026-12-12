@@ -6,6 +6,32 @@ public enum DateFilterMode: Equatable, Sendable {
     case dateRange(start: String, end: String) // inclusive YYYY-MM-DD
 }
 
+public enum CollectionDateFilter: Equatable, Sendable {
+    case all, today, last7Days, last30Days
+    case custom(start: Date, end: Date)
+
+    public static func customRange(start: Date, end: Date, calendar: Calendar = .current) -> Self? {
+        guard calendar.compare(start, to: end, toGranularity: .day) != .orderedDescending else { return nil }
+        return .custom(start: start, end: end)
+    }
+
+    public func mode(now: Date = Date(), calendar: Calendar = .current) -> DateFilterMode {
+        func day(_ date: Date) -> String { FilterEngine.todayDateString(date: date, calendar: calendar) }
+        switch self {
+        case .all:
+            return .all
+        case .today:
+            return .specificDay(day(now))
+        case .last7Days, .last30Days:
+            let offset = self == .last7Days ? -6 : -29
+            let start = calendar.date(byAdding: .day, value: offset, to: now) ?? now
+            return .dateRange(start: day(start), end: day(now))
+        case let .custom(start, end):
+            return .dateRange(start: day(start), end: day(end))
+        }
+    }
+}
+
 public enum SidebarScope: Equatable, Sendable {
     case today
     case all
@@ -24,10 +50,11 @@ public struct ArticleFilterCriteria: Equatable, Sendable {
 }
 
 public enum FilterEngine {
-    public static func todayDateString(date: Date = Date()) -> String {
+    public static func todayDateString(date: Date = Date(), calendar: Calendar = .current) -> String {
         let fmt = DateFormatter()
         fmt.calendar = Calendar(identifier: .gregorian)
         fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = calendar.timeZone
         fmt.dateFormat = "yyyy-MM-dd"
         return fmt.string(from: date)
     }

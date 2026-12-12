@@ -10,11 +10,7 @@ final class AppViewModel: ObservableObject {
     @Published var vaultSettingsError: String?
     @Published var allArticles: [ArticleRecord] = []
     @Published var tags: [TagItem] = []
-    @Published var criteria: ArticleFilterCriteria = {
-        var c = ArticleFilterCriteria()
-        c.scope = .today
-        return c
-    }()
+    @Published var criteria = ArticleFilterCriteria()
 
     @Published var selectedArticleID: String?
     @Published var multiSelectedIDs: Set<String> = []
@@ -23,9 +19,7 @@ final class AppViewModel: ObservableObject {
     @Published var statusBanner: String?
     @Published var errorMessage: String?
 
-    @Published var customRangeEnabled: Bool = false
-    @Published var customStartDate: Date = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-    @Published var customEndDate: Date = Date()
+    @Published var collectionDateFilter: CollectionDateFilter = .today
 
     private var store: SQLiteStore?
     private var openedArticleIDs: Set<String> = []
@@ -42,7 +36,7 @@ final class AppViewModel: ObservableObject {
         let saved = try? result.get()
         vault = saved ?? launchVault
         usesSelectedClippings = saved != nil
-        if saved != nil { criteria = ArticleFilterCriteria() }
+        if saved != nil { collectionDateFilter = .all }
         reload()
         if case .failure = result {
             errorMessage = "无法读取 Vault 配置，请在「资料库 → 配置 Vault…」重新选择。"
@@ -51,14 +45,13 @@ final class AppViewModel: ObservableObject {
 
     var filteredArticles: [ArticleRecord] {
         var active = criteria
-        if customRangeEnabled {
-            active.scope = .all
-            active.dateMode = .dateRange(
-                start: FilterEngine.todayDateString(date: customStartDate),
-                end: FilterEngine.todayDateString(date: customEndDate)
-            )
-        }
+        active.dateMode = collectionDateFilter.mode()
         return FilterEngine.apply(articles: allArticles, criteria: active)
+    }
+
+    func selectScope(_ scope: SidebarScope) {
+        criteria.scope = scope == .today ? .all : scope
+        collectionDateFilter = scope == .today ? .today : .all
     }
 
     var selectedArticle: ArticleRecord? {
@@ -213,7 +206,7 @@ final class AppViewModel: ObservableObject {
             vault = target
             usesSelectedClippings = true
             criteria = ArticleFilterCriteria()
-            customRangeEnabled = false
+            collectionDateFilter = .all
             selectedArticleID = nil
             multiSelectedIDs.removeAll()
             openedArticleIDs.removeAll()
