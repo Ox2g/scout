@@ -338,6 +338,9 @@ struct ScoutDesktopApp: App {
         WindowGroup("Scout 个人阅读筛选") {
             MainWindowView(vm: vm)
                 .onAppear {
+                    if let icon = ScoutAppIcon.load() {
+                        NSApp.applicationIconImage = icon
+                    }
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
                 }

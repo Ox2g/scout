@@ -14,6 +14,7 @@ let package = Package(
         .target(
             name: "ScoutCore",
             path: "Sources/ScoutCore",
+            resources: [.process("Resources")],
             linkerSettings: [
                 .linkedLibrary("sqlite3")
             ]
