@@ -5,22 +5,27 @@
 /config.toml
 /.claude/settings.local.json
 
-# Scout runtime data and acceptance fixtures
+# Scout runtime data, acceptance fixtures, and SQLite indexes
 /runtime/
 /.runtime/
 /.runtime-test/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 
 # Locally installed Scout skills
 /.agents/skills/scout-clip
 /.agents/skills/scout-tags
 
 # macOS builds and Xcode user data
-/target/
 .build/
+Scout.app/
 DerivedData/
 xcuserdata/
 
-# Python bytecode
+# Python development
+/.venv/
 __pycache__/
 *.py[cod]
 
