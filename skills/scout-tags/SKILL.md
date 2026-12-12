@@ -15,17 +15,19 @@ description: 通过对话创建、合并、拆分和迭代 Scout 主题分类，
 
 ## CLI 入口
 
+命令从 Scout 源码根目录执行，默认使用 Scout 中已配置的资料库与索引。用户明确指定其他资料库时，在子命令前成对传入 `--vault` 和 `--db`。
+
 - 新增分类并预览/重分类：
   ```bash
-  python3 -m core.cli --vault "<VAULT>" --db "<DB>" tag-create "智能体评测" --definition "..." --aliases "Agent Eval,评测基准"
-  python3 -m core.cli --vault "<VAULT>" --db "<DB>" tag-reclassify --version <V> --tag "智能体评测" --preview
-  python3 -m core.cli --vault "<VAULT>" --db "<DB>" tag-reclassify --version <V> --tag "智能体评测"
+  python3 -m core.cli tag-create "智能体评测" --definition "..." --aliases "Agent Eval,评测基准"
+  python3 -m core.cli tag-reclassify --version <V> --tag "智能体评测" --preview
+  python3 -m core.cli tag-reclassify --version <V> --tag "智能体评测"
   ```
 - 合并分类（保留旧称为别名并去重）：
   ```bash
-  python3 -m core.cli --vault "<VAULT>" --db "<DB>" tag-merge "Agent 开发" "AI 智能体"
+  python3 -m core.cli tag-merge "Agent 开发" "AI 智能体"
   ```
 - 回滚某次自动重分类版本：
   ```bash
-  python3 -m core.cli --vault "<VAULT>" --db "<DB>" tag-rollback <V>
+  python3 -m core.cli tag-rollback <V>
   ```

@@ -16,8 +16,9 @@ description: 收录普通网页、微信公众号文章、X 状态与 X 长文�
    - 基于实际正文总结文章谈什么、主要结论、关键数字/实验证据、适用条件与值得细读的部分，区分作者观点与已给证据。
    - 若遇到登录页、验证码页、访问受限页或仅有 X 卡片预览，严禁伪造摘要或保存截断页面；由 CLI 记录 `pending_retry` 并向用户说明重试原因。
 3. **调用统一本地入口保存、打标与推荐**：
+   在打开 Scout 源码根目录的会话执行，默认沿用 Scout 菜单中保存的资料库和索引。用户明确指定本次使用其他资料库时，成对传入 `--vault` 和 `--db`。
    ```bash
-   python3 -m core.cli --vault "<VAULT_ROOT>" --db "<DB_PATH>" --host "<HOST_NAME>" clip "<URL>" \
+   python3 -m core.cli --host "<HOST_NAME>" clip "<URL>" \
      --html-file "<CAPTURED_HTML>" \
      --summary "<中文概要>"
    ```
