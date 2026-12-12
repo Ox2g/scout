@@ -103,6 +103,8 @@ class TestAcceptanceEnvironmentSetup(unittest.TestCase):
                 info = plistlib.load(info_file)
             self.assertEqual(info["CFBundlePackageType"], "APPL")
             self.assertEqual(info["CFBundleExecutable"], "ScoutApp")
+            self.assertEqual(Path(info["ScoutRepoRoot"]).resolve(), repo.resolve())
+            self.assertEqual(info["ScoutPythonExecutable"], sys.executable)
             icon = contents / "Resources" / info["CFBundleIconFile"]
             self.assertEqual(icon.read_bytes()[:4], b"icns")
             guide = contents / "Resources" / "agent-skills.md"

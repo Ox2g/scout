@@ -25,6 +25,11 @@ APP="$BUILD_DIR/Scout.app"
 CONTENTS="$APP/Contents"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 install -m 644 "$MACOS_DIR/Packaging/Info.plist" "$CONTENTS/Info.plist"
+plutil -insert ScoutRepoRoot -string "$REPO_ROOT" "$CONTENTS/Info.plist"
+if [[ -n "${SCOUT_PYTHON:-}" ]]; then
+  PYTHON_BIN="$(command -v "$SCOUT_PYTHON")"
+  plutil -insert ScoutPythonExecutable -string "$PYTHON_BIN" "$CONTENTS/Info.plist"
+fi
 install -m 644 "$MACOS_DIR/Sources/ScoutCore/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
 install -m 644 "$REPO_ROOT/docs/ops/agent-skills.md" "$CONTENTS/Resources/agent-skills.md"
 TEMP_BINARY="$(mktemp "$CONTENTS/MacOS/.ScoutApp.XXXXXX")"

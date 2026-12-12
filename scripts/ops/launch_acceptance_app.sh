@@ -41,7 +41,7 @@ fi
 "$PYTHON_BIN" -B "$REPO_ROOT/scripts/ops/setup_acceptance_env.py" --target-dir "$TARGET_DIR"
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd -P)"
 
-APP_BUNDLE="$(bash "$SCRIPT_DIR/build_macos_app.sh")"
+APP_BUNDLE="$(SCOUT_PYTHON="$PYTHON_BIN" bash "$SCRIPT_DIR/build_macos_app.sh")"
 
 export SCOUT_PYTHON="$PYTHON_BIN"
 export SCOUT_CONFIG_PATH="$TARGET_DIR/isolated.toml"

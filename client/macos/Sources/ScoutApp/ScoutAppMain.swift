@@ -308,6 +308,7 @@ struct ScoutDesktopApp: App {
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let repoRoot = argValue("--repo").map { URL(fileURLWithPath: $0) }
             ?? env["SCOUT_REPO_ROOT"].map { URL(fileURLWithPath: $0) }
+            ?? (Bundle.main.object(forInfoDictionaryKey: "ScoutRepoRoot") as? String).map { URL(fileURLWithPath: $0) }
             ?? cwd
 
         let explicitVault = argValue("--vault") ?? env["SCOUT_VAULT_ROOT"]

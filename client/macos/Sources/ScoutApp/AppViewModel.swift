@@ -227,7 +227,9 @@ final class AppViewModel: ObservableObject {
         let proc = Process()
         let environment = ProcessInfo.processInfo.environment
         var arguments: [String] = []
-        if let python = environment["SCOUT_PYTHON"], !python.isEmpty {
+        let configuredPython = environment["SCOUT_PYTHON"]
+            ?? (Bundle.main.object(forInfoDictionaryKey: "ScoutPythonExecutable") as? String)
+        if let python = configuredPython, !python.isEmpty {
             proc.executableURL = URL(fileURLWithPath: python)
         } else {
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
