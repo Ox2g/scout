@@ -1,6 +1,6 @@
 ---
 name: scout-clip
-description: 收录普通网页、微信公众号文章、X 状态与 X 长文到本机 Obsidian 资料库与 SQLite 索引，生成中文概要、主题标签与三档阅读建议。
+description: 收录普通网页、微信公众号文章、X 状态与 X 长文到本机 Obsidian 资料库与 SQLite 索引，生成中文概要、标签与三档阅读建议。
 ---
 
 # Scout Clip Skill
