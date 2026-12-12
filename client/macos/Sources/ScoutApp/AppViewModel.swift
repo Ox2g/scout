@@ -7,6 +7,7 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var vault: VaultSelection
     @Published private(set) var isScanning = false
     @Published var showsVaultSettings = false
+    @Published var showsSkillInstallGuide = false
     @Published var vaultSettingsError: String?
     @Published var allArticles: [ArticleRecord] = []
     @Published var tags: [TagItem] = []
@@ -23,7 +24,7 @@ final class AppViewModel: ObservableObject {
 
     private var store: SQLiteStore?
     private var openedArticleIDs: Set<String> = []
-    private let repoRoot: URL
+    let repoRoot: URL
     private let vaultSettings: VaultSettings
     private let launchVault: VaultSelection
     private var usesSelectedClippings: Bool

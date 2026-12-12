@@ -105,6 +105,8 @@ class TestAcceptanceEnvironmentSetup(unittest.TestCase):
             self.assertEqual(info["CFBundleExecutable"], "ScoutApp")
             icon = contents / "Resources" / info["CFBundleIconFile"]
             self.assertEqual(icon.read_bytes()[:4], b"icns")
+            guide = contents / "Resources" / "agent-skills.md"
+            self.assertEqual(guide.read_bytes(), (repo / "docs/ops/agent-skills.md").read_bytes())
             self.assertEqual(note.read_text(encoding="utf-8"), "keep")
 
 

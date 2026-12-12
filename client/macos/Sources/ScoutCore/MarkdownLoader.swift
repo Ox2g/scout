@@ -151,7 +151,7 @@ public enum MarkdownLoader {
         return (fields, body)
     }
 
-    private static func parseBlocks(body: String, vaultRoot: URL, articleRelativePath: String) -> [MarkdownBlock] {
+    static func parseBlocks(body: String, vaultRoot: URL, articleRelativePath: String) -> [MarkdownBlock] {
         let lines = body.components(separatedBy: .newlines)
         var blocks: [MarkdownBlock] = []
         var idx = 0

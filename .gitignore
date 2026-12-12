@@ -4,6 +4,8 @@
 !.env.example
 /config.toml
 /runtime/
+/.agents/skills/scout-clip
+/.agents/skills/scout-tags
 /.runtime/
 /.runtime-test/
 /.claude/settings.local.json

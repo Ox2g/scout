@@ -35,6 +35,7 @@ struct MainWindowView: View {
             }
         }
         .sheet(isPresented: $vm.showsVaultSettings) { VaultSettingsView(vm: vm) }
+        .sheet(isPresented: $vm.showsSkillInstallGuide) { SkillInstallGuideView(repoRoot: vm.repoRoot) }
         .frame(minWidth: 1080, minHeight: 680)
     }
 
@@ -348,6 +349,9 @@ struct ScoutDesktopApp: App {
             CommandMenu("资料库") {
                 Button("配置 Vault…") { vm.openVaultSettings() }
                     .disabled(vm.isScanning)
+            }
+            CommandGroup(after: .help) {
+                Button("Skill 安装与使用…") { vm.showsSkillInstallGuide = true }
             }
         }
     }

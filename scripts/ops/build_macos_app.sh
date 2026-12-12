@@ -26,6 +26,7 @@ CONTENTS="$APP/Contents"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 install -m 644 "$MACOS_DIR/Packaging/Info.plist" "$CONTENTS/Info.plist"
 install -m 644 "$MACOS_DIR/Sources/ScoutCore/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
+install -m 644 "$REPO_ROOT/docs/ops/agent-skills.md" "$CONTENTS/Resources/agent-skills.md"
 TEMP_BINARY="$(mktemp "$CONTENTS/MacOS/.ScoutApp.XXXXXX")"
 trap 'rm -f "$TEMP_BINARY"' EXIT
 install -m 755 "$BIN_DIR/ScoutApp" "$TEMP_BINARY"

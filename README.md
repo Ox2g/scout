@@ -17,3 +17,4 @@
 | [实施清单](docs/features/scout-mvp/work.md) | 依赖、验收条件和任务进度 |
 | [仓库结构规约](docs/specs/repository-layout.md) | 目录职责、文档层级和本地文件管理 |
 | [项目协作规约](AGENTS.md) | 项目边界、开发约定和交付要求 |
+| [Agent Skill 安装与使用](docs/ops/agent-skills.md) | 四个 Agent 的安装步骤、触发方式和使用示例 |
