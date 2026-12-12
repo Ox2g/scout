@@ -8,9 +8,19 @@
 | --- | --- | --- |
 | [verify_hosts.py](ops/verify_hosts.py) | 检测宿主安装路径，按四个宿主标签各跑一次离线收录。实际 skill 加载、浏览器访问和真实来源需另行现场验证 | [宿主测试](../tests/test_s07_host_adapters.py) |
 | [setup_acceptance_env.py](ops/setup_acceptance_env.py) | 生成合成 Obsidian 和 SQLite，或复用同路径下带有效标记的样本 | [验收脚本测试](../tests/test_acceptance_setup.py) |
-| [launch_acceptance_app.sh](ops/launch_acceptance_app.sh) | 创建或复用隔离样本、编译和启动 macOS ScoutApp | [验收脚本测试](../tests/test_acceptance_setup.py) |
+| [build_macos_app.sh](ops/build_macos_app.sh) | 编译并装配含系统图标的 `Scout.app`，输出应用包路径 | [验收脚本测试](../tests/test_acceptance_setup.py) |
+| [launch_acceptance_app.sh](ops/launch_acceptance_app.sh) | 创建或复用隔离样本、构建并启动 `Scout.app` | [验收脚本测试](../tests/test_acceptance_setup.py) |
 
-CLI 需要 Python 3.11 或更新版本。macOS 启动器自动选择可用版本，重新扫描沿用同一解释器及该样本的配置和日志。通过 `SCOUT_PYTHON` 可指定解释器的绝对路径。
+## 构建与启动 macOS 客户端
+
+在仓库根目录运行以下命令。应用包默认位于 `client/macos/.build/Scout.app`，可通过 `SCOUT_SWIFT_BUILD_DIR` 指定构建目录。
+
+```bash
+APP="$(bash scripts/ops/build_macos_app.sh)"
+"$APP/Contents/MacOS/ScoutApp" --repo "$PWD"
+```
+
+扫描需要 Python 3.11 或更新版本。可以通过 `SCOUT_PYTHON` 指定解释器的绝对路径。验收启动器会自动选择可用版本，重新扫描沿用同一解释器及样本的配置和日志。
 
 ```bash
 bash scripts/ops/launch_acceptance_app.sh

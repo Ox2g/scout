@@ -4,7 +4,7 @@
 
 首版已进入本机验收。SQLite 维护文章链接、资料库相对路径、标签和推荐策略。四个目标 Agent 的真实会话及浏览器采集仍待联调。
 
-在 macOS 菜单栏选择「资料库 → 配置 Vault…」，填入或选中 Obsidian 的 `Clippings` 文件夹，再点击「保存并扫描」。Scout 会记住所选目录，重启后自动打开。首次从终端启动可在仓库根目录运行 `swift run --package-path client/macos ScoutApp`，并确保 `python3` 为 3.11 或更新版本，或用 `SCOUT_PYTHON` 指定解释器。
+在 macOS 菜单栏选择「资料库 → 配置 Vault…」，填入或选中 Obsidian 的 `Clippings` 文件夹，再点击「保存并扫描」。Scout 会记住所选目录，重启后自动打开。要从终端启动带应用图标的 Scout，按[脚本清单](scripts/README.md#构建与启动-macos-客户端)构建并启动 `Scout.app`。
 
 在 macOS 上运行 `bash scripts/ops/launch_acceptance_app.sh` 可用合成资料库打开客户端。解释器和验收目录的用法见[脚本清单](scripts/README.md)。
 
