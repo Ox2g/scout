@@ -224,6 +224,14 @@ final class AppViewModel: ObservableObject {
     }
 
     private func scan(_ target: VaultSelection, useSelectedClippings: Bool) async throws {
+        let proc = command(target, useSelectedClippings: useSelectedClippings, arguments: ["scan"])
+        let status = try await run(proc)
+        guard status == 0 else {
+            throw ScanError.failed(status)
+        }
+    }
+
+    private func command(_ target: VaultSelection, useSelectedClippings: Bool, arguments command: [String]) -> Process {
         let proc = Process()
         let environment = ProcessInfo.processInfo.environment
         var arguments: [String] = []
@@ -249,18 +257,18 @@ final class AppViewModel: ObservableObject {
                 .deletingLastPathComponent().appendingPathComponent("logs/app")
             arguments += ["--clippings-subdir", target.clippingsDirectory.lastPathComponent, "--log-dir", logDirectory.path]
         }
-        arguments.append("scan")
-        proc.arguments = arguments
-        let status = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
+        proc.arguments = arguments + command
+        return proc
+    }
+
+    private func run(_ proc: Process) async throws -> Int32 {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
             proc.terminationHandler = { process in continuation.resume(returning: process.terminationStatus) }
             do {
                 try proc.run()
             } catch {
                 continuation.resume(throwing: error)
             }
-        }
-        guard status == 0 else {
-            throw ScanError.failed(status)
         }
     }
 
