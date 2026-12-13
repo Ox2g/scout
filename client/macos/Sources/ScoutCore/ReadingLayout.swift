@@ -15,6 +15,21 @@ public struct ReadingMeasure {
 
 /// Widths include the horizontal insets of each scroll view.
 public struct ReadingLayout {
+    public static func bodyBlocks(_ blocks: [MarkdownBlock], title: String) -> ArraySlice<MarkdownBlock> {
+        if case let .heading(_, 1, text) = blocks.first, text == title {
+            return blocks.dropFirst()
+        }
+        return blocks[...]
+    }
+
+    public static func authorName(_ raw: String) -> String {
+        guard raw.hasPrefix("[["), raw.hasSuffix("]]") else { return raw }
+        let name = raw.dropFirst(2).dropLast(2)
+        guard !name.contains("[["), !name.contains("]]"),
+              let label = name.split(separator: "|", maxSplits: 1).last else { return raw }
+        return String(label)
+    }
+
     public let articleWidth: CGFloat
     public let summaryWidth: CGFloat?
     public let sidebarInset: CGFloat = 20

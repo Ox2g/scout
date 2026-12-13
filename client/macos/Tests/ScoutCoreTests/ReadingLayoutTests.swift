@@ -2,6 +2,23 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    func testReaderOnlySkipsAMatchingLeadingTitle() {
+        let title = MarkdownBlock.heading(id: "title", level: 1, text: "案例")
+        let section = MarkdownBlock.heading(id: "section", level: 2, text: "案例")
+        let blocks = [title, section, title]
+        XCTAssertEqual(Array(ReadingLayout.bodyBlocks(blocks, title: "案例")), [section, title])
+        XCTAssertEqual(Array(ReadingLayout.bodyBlocks(blocks, title: "其他")), blocks)
+        XCTAssertEqual(Array(ReadingLayout.bodyBlocks([section], title: "案例")), [section])
+        XCTAssertTrue(ReadingLayout.bodyBlocks([], title: "案例").isEmpty)
+    }
+
+    func testReaderShowsObsidianAuthorNamesWithoutLinkSyntax() {
+        XCTAssertEqual(ReadingLayout.authorName("[[陈研]]"), "陈研")
+        XCTAssertEqual(ReadingLayout.authorName("[[作者/Chen|陈研]]"), "陈研")
+        XCTAssertEqual(ReadingLayout.authorName("[[Chen]] 等"), "[[Chen]] 等")
+        XCTAssertEqual(ReadingLayout.authorName("李 | 王"), "李 | 王")
+    }
+
     func testSummaryTypographyUsesCardWidthInsteadOfEntireWindow() {
         XCTAssertEqual(ReadingLayout(width: 460).summaryMeasure.fontSize, 15)
         XCTAssertEqual(ReadingLayout(width: 950).summaryMeasure.fontSize, 16)

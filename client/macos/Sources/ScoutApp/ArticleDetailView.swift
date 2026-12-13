@@ -91,7 +91,7 @@ struct ArticleDetailView: View {
 
             ArticleTagFlow(spacing: 10) {
                 if !article.authors.isEmpty {
-                    Label(article.authors.joined(separator: ", "), systemImage: "person")
+                    Label(article.authors.map(ReadingLayout.authorName).joined(separator: "、"), systemImage: "person")
                 }
                 if let created = article.createdDate {
                     Label("收藏 \(created)", systemImage: "calendar")
@@ -102,8 +102,9 @@ struct ArticleDetailView: View {
                 if let rawURL = vm.loadedDocument?.sourceURL ?? article.sourceURL,
                    let url = URL(string: rawURL) {
                     Link(destination: url) {
-                        Label(article.sourceDomain.isEmpty ? "打开原文" : article.sourceDomain,
+                        Label(url.host ?? "打开原文",
                               systemImage: "arrow.up.right.square")
+                            .foregroundStyle(Color.accentColor)
                     }
                     .help(rawURL)
                 } else {
@@ -205,7 +206,7 @@ struct ArticleDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(doc.blocks) { block in
+                    ForEach(ReadingLayout.bodyBlocks(doc.blocks, title: article.title)) { block in
                         MarkdownBlockView(block: block)
                     }
                 }
