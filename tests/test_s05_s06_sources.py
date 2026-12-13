@@ -5,7 +5,7 @@ from pathlib import Path
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
 from core.recommender import RecommendationService
-from core.sources import extract_x_content
+from core.sources import extract_wechat_article, extract_x_content
 from tests.fixtures.synthetic_vault import TINY_PNG_BYTES
 
 WECHAT_READABLE_HTML = """<!DOCTYPE html>
@@ -107,6 +107,23 @@ X_PREVIEW_CARD_ONLY_HTML = """<!DOCTYPE html>
 """
 
 
+
+WECHAT_PAGE_LEVEL_NOISE_HTML = """<!DOCTYPE html>
+<html>
+<head>
+  <meta property="og:title" content="Ontology 设计速查">
+</head>
+<body id="activity-detail" class="zh_CN wx_wap_page mm_appmsg comment_feature discuss_tab appmsg_skin_default">
+  <h1 id="activity-name">Ontology 设计速查</h1>
+  <div id="meta_content"><a id="js_name">Datablau</a></div>
+  <div class="rich_media_content js_underline_content" id="js_content" style="visibility: hidden; opacity: 0;">
+    <p>Ontology 不是数据的镜子，而是组织运转方式的模型。</p>
+    <p>先理解领域，再设计对象模型，最后映射源数据。</p>
+  </div>
+</body>
+</html>
+"""
+
 class TestS05AndS06Sources(unittest.TestCase):
     def test_x_selects_verified_permalink_and_ignores_quotes(self) -> None:
         page = """
@@ -165,6 +182,13 @@ class TestS05AndS06Sources(unittest.TestCase):
         resolved = extract_x_content(url, page)
         self.assertIsNone(resolved.blocked_reason)
         self.assertEqual(resolved.body_markdown, "普通链接分享")
+
+    def test_s05_wechat_page_level_comment_class_keeps_article_body(self) -> None:
+        url = "https://mp.weixin.qq.com/s?__biz=MzA0&mid=102&idx=1&sn=noise"
+        doc = extract_wechat_article(url, WECHAT_PAGE_LEVEL_NOISE_HTML)
+        self.assertIsNone(doc.blocked_reason)
+        self.assertIn("Ontology 不是数据的镜子", doc.body_markdown)
+        self.assertIn("先理解领域", doc.body_markdown)
 
     def test_s05_wechat_readable_and_blocked_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

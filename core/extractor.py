@@ -79,7 +79,9 @@ class _CleanMarkdownHTMLParser(HTMLParser):
             return
         self._active_chunks().append(text)
 
-    def _is_noise_element(self, attrs_dict: dict[str, str]) -> bool:
+    def _is_noise_element(self, tag: str, attrs_dict: dict[str, str]) -> bool:
+        if tag in {"html", "body"}:
+            return False
         cls = attrs_dict.get("class", "")
         el_id = attrs_dict.get("id", "")
         role = attrs_dict.get("role", "").lower()
@@ -128,7 +130,7 @@ class _CleanMarkdownHTMLParser(HTMLParser):
             self._skip_depth += 1
             return
 
-        if tag in _SKIP_TAGS or self._is_noise_element(attrs_dict):
+        if tag in _SKIP_TAGS or self._is_noise_element(tag, attrs_dict):
             self._skip_depth = 1
             return
 
