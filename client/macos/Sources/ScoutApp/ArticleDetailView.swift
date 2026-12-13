@@ -17,6 +17,7 @@ struct TierBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 6, height: 6)
             Text(tier)
                 .font(.caption.weight(.semibold))
             if isManual {
@@ -28,7 +29,7 @@ struct TierBadge: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(color.opacity(0.15))
-        .foregroundStyle(color)
+        .foregroundStyle(.primary)
         .clipShape(Capsule())
     }
 }
@@ -64,17 +65,41 @@ struct ArticleDetailView: View {
     @State private var overrideReasonText: String = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                headerSection
-                recommendationCard
-                Divider()
-                documentBodySection
+        GeometryReader { proxy in
+            let layout = ReadingLayout(width: proxy.size.width)
+            let measure = ReadingMeasure(width: layout.articleWidth)
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        headerSection
+                        if layout.summaryWidth == nil {
+                            recommendationCard(layout.summaryMeasure)
+                        }
+                        Divider()
+                        documentBodySection
+                            .font(.system(size: measure.fontSize))
+                    }
+                    .padding(measure.inset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(width: layout.articleWidth)
+                .accessibilityIdentifier("article-reader")
+
+                if let width = layout.summaryWidth {
+                    ScrollView {
+                        recommendationCard(layout.summaryMeasure)
+                            .padding(.horizontal, layout.sidebarInset)
+                            .padding(.vertical, measure.inset)
+                    }
+                    .frame(width: width)
+                    .overlay(alignment: .leading) { Divider() }
+                    .accessibilityLabel("概要与阅读建议")
+                    .accessibilityIdentifier("article-summary-sidebar")
+                }
             }
-            .padding(24)
-            .frame(maxWidth: 820, alignment: .leading)
+            .id(article.id)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .sheet(isPresented: $showingOverrideSheet) {
             overrideSheet
         }
@@ -84,7 +109,7 @@ struct ArticleDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 Text(article.title)
-                    .font(.title2.bold())
+                    .font(.title.bold())
                     .textSelection(.enabled)
                 Spacer()
                 Menu("管理") { ArticleActionsMenu(vm: vm, article: article) }
@@ -97,9 +122,9 @@ struct ArticleDetailView: View {
                     .foregroundStyle(article.needsAttention ? Color.orange : Color.secondary)
             }
 
-            HStack(spacing: 12) {
+            ArticleTagFlow(spacing: 10) {
                 if !article.authors.isEmpty {
-                    Label(article.authors.joined(separator: ", "), systemImage: "person")
+                    Label(article.authors.map(ReadingLayout.authorName).joined(separator: "、"), systemImage: "person")
                 }
                 if let created = article.createdDate {
                     Label("收藏 \(created)", systemImage: "calendar")
@@ -107,22 +132,23 @@ struct ArticleDetailView: View {
                 if let published = article.publishedDate, !published.isEmpty {
                     Label("发布 \(published)", systemImage: "clock")
                 }
-                Label(article.sourceDomain, systemImage: "globe")
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            if let rawURL = vm.loadedDocument?.sourceURL ?? article.sourceURL,
-               let url = URL(string: rawURL) {
-                Link(destination: url) {
-                    Label(rawURL, systemImage: "arrow.up.right.square")
-                        .font(.caption)
-                        .lineLimit(1)
+                if let rawURL = vm.loadedDocument?.sourceURL ?? article.sourceURL,
+                   let url = URL(string: rawURL) {
+                    Link(destination: url) {
+                        Label(url.host ?? "打开原文",
+                              systemImage: "arrow.up.right.square")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .help(rawURL)
+                } else {
+                    Label(article.sourceDomain, systemImage: "globe")
                 }
             }
+            .font(.callout)
+            .foregroundStyle(.secondary)
 
             if !article.tags.isEmpty {
-                HStack(spacing: 6) {
+                ArticleTagFlow(spacing: 6) {
                     ForEach(article.tags, id: \.self) { tag in
                         Text(tag)
                             .font(.caption2)
@@ -136,10 +162,27 @@ struct ArticleDetailView: View {
         }
     }
 
-    private var recommendationCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func recommendationCard(_ measure: ReadingMeasure) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
+                Label("中文概要", systemImage: "text.alignleft")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
                 TierBadge(tier: article.recommendationTier, isManual: article.isManualOverride)
+            }
+            .padding(.horizontal, measure.inset)
+            .padding(.vertical, 14)
+            .background(Color.accentColor.opacity(0.045))
+            Divider()
+            SummaryContent(summary: vm.loadedDocument?.liveSummary ?? article.summary,
+                           article: article, vaultRoot: vm.vault.vaultRoot)
+                .font(.system(size: measure.fontSize))
+                .padding(measure.inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
+            HStack {
+                Text("阅读建议").font(.callout.bold())
                 Text("策略 v\(article.policyVersion)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -152,31 +195,22 @@ struct ArticleDetailView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
+            .padding(.top, 14)
+            .padding(.horizontal, measure.inset)
 
             if !article.recommendationRationale.isEmpty {
                 Text(article.recommendationRationale)
                     .font(.callout)
-                    .foregroundStyle(.primary)
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, measure.inset)
+                    .padding(.top, 8)
             }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("中文概要")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                SummaryContent(summary: vm.loadedDocument?.liveSummary ?? article.summary,
-                               article: article, vaultRoot: vm.vault.vaultRoot)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
         }
-        .padding(14)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-        )
+        .padding(.bottom, 16)
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.2)))
     }
 
     @ViewBuilder
@@ -205,7 +239,7 @@ struct ArticleDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(doc.blocks) { block in
+                    ForEach(ReadingLayout.bodyBlocks(doc.blocks, title: article.title)) { block in
                         MarkdownBlockView(block: block)
                     }
                 }

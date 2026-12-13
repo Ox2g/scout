@@ -221,13 +221,16 @@ final class AppViewModel: ObservableObject {
     func toggleMultiSelect(_ articleID: String) {
         if multiSelectedIDs.contains(articleID) {
             multiSelectedIDs.remove(articleID)
+            if !ComparisonAction(count: multiSelectedIDs.count).isEnabled {
+                isComparing = false
+            }
         } else {
             multiSelectedIDs.insert(articleID)
         }
     }
 
     func enterComparison() {
-        guard multiSelectedIDs.count >= 2 else { return }
+        guard ComparisonAction(count: multiSelectedIDs.count).isEnabled, !isComparing else { return }
         isComparing = true
         if let store {
             for aid in multiSelectedIDs {

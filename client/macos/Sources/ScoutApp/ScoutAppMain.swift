@@ -17,14 +17,13 @@ struct MainWindowView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if vm.multiSelectedIDs.count >= 2 {
-                    Button {
-                        vm.enterComparison()
-                    } label: {
-                        Label("对比已选 (\(vm.multiSelectedIDs.count))", systemImage: "rectangle.split.2x1")
-                    }
-                    .buttonStyle(.borderedProminent)
+                let action = ComparisonAction(count: vm.multiSelectedIDs.count)
+                Button(action: vm.enterComparison) {
+                    Label(action.title, systemImage: "rectangle.split.2x1")
+                        .labelStyle(.titleAndIcon)
                 }
+                .disabled(!action.isEnabled || vm.isComparing)
+                .help("勾选列表中至少两篇文章，按列对比概要")
                 Button {
                     vm.rescanVault()
                 } label: {
@@ -244,6 +243,8 @@ struct MainWindowView: View {
             .buttonStyle(.plain)
             .padding(.top, 2)
             .help("勾选用于对比概要或批量清除待补")
+            .accessibilityLabel("参与概要对比，\(article.title)")
+            .accessibilityValue(isChecked ? "已勾选" : "未勾选")
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .top) {

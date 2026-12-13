@@ -288,6 +288,10 @@ final class ScoutCoreTests: XCTestCase {
         let selected = Array(articles.prefix(2))
         let items = ComparisonBuilder.build(articles: selected)
         XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.map(\.position), [1, 2])
+        let reversed = ComparisonBuilder.build(articles: Array(selected.reversed()))
+        XCTAssertEqual(reversed.first?.id, items.last?.id)
+        XCTAssertEqual(reversed.first?.position, 1)
         // Missing summary displays 待总结
         let noSummaryArticle = try XCTUnwrap(articles.first(where: { $0.summary == nil || $0.summary?.isEmpty == true }))
         let noSumItem = ComparisonBuilder.build(articles: [noSummaryArticle]).first
