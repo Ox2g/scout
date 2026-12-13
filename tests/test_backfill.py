@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from core.clipper import ScoutClipper
@@ -103,3 +104,52 @@ class TestBackfill(unittest.TestCase):
             current = conn.execute("SELECT * FROM recommendations WHERE is_current=1").fetchone()
             self.assertEqual(current["override_reason"], "我的选择")
             self.assertTrue(current["is_manual_override"])
+
+    def test_do_not_restore_a_removed_tag(self):
+        path = self.folder / "研究.md"
+        path.write_text("---\ntags: [clippings, 研究]\nsummary: 手写\n---\n对照实验。")
+        self.scanner.scan()
+        edited = path.read_text().replace("[clippings, 研究]", "[clippings]")
+        path.write_text(edited)
+        for _ in range(2):
+            self.scanner.scan()
+            self.assertEqual(path.read_text(), edited)
+            with self.db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT suppressed FROM article_tags a JOIN tags t "
+                                              "ON a.tag_id=t.id WHERE t.name='研究'").fetchone()[0], 1)
+
+    def test_concurrent_edit_preserves_last_known_index_and_other_files_progress(self):
+        path = self.folder / "a.md"
+        path.write_text("---\nsummary: 原概要\ntags: [手工]\n---\n正文")
+        self.scanner.scan()
+        path.write_text("---\ntags: [手工]\n---\n正文")
+        other = self.folder / "b.md"
+        other.write_text("另一个笔记的正文。")
+        original = Path.read_bytes
+
+        def edit(note):
+            if note == path:
+                path.write_text("---\nsummary: 最新概要\ntags: [手工]\n---\n修改的正文")
+            return original(note)
+
+        with patch.object(Path, "read_bytes", edit):
+            report = self.scanner.scan()
+        self.assertTrue(report.errors)
+        self.assertIn("最新概要", path.read_text())
+        with self.db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT summary FROM articles WHERE title='a'").fetchone()[0], "原概要")
+        self.assertIn("原文摘录", other.read_text())
+        self.scanner.scan()
+        with self.db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT summary FROM articles WHERE title='a'").fetchone()[0], "最新概要")
+
+    def test_malformed_or_linked_note_cannot_be_rewritten(self):
+        outside = self.root / "private.md"
+        outside.write_text("不可更改")
+        (self.folder / "link.md").symlink_to(outside)
+        broken = self.folder / "bad.md"
+        broken.write_text("---\ntags:\n    - sample\n")
+        report = self.scanner.scan()
+        self.assertEqual(outside.read_text(), "不可更改")
+        self.assertEqual(broken.read_text(), "---\ntags:\n    - sample\n")
+        self.assertEqual(len(report.errors), 2)

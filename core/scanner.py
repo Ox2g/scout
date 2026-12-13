@@ -118,6 +118,7 @@ class ClippingScanner:
 
         recommendations = []
         with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             for rel_path, md_path, parsed, content_hash, source_url, norm_url in parsed_entries:
                 existing_by_path = conn.execute(
                     "SELECT * FROM articles WHERE relative_path = ?",
@@ -148,6 +149,11 @@ class ClippingScanner:
                     report.needs_metadata_count += 1
                     if not parsed.frontmatter_valid:
                         conflict_details = f"malformed_frontmatter: {parsed.error}"
+                        report.errors.append(f"{rel_path}: malformed frontmatter")
+                        if existing_by_path is not None:
+                            conn.execute("UPDATE articles SET status=?, conflict_details=? WHERE id=?",
+                                         (status, conflict_details, existing_by_path["id"]))
+                            continue
                 elif not norm_url:
                     status = "needs_metadata"
                     report.needs_metadata_count += 1
@@ -197,6 +203,7 @@ class ClippingScanner:
                 stored_norm_url = None if is_conflict_duplicate else norm_url
                 fm_snapshot = json.dumps(fields, ensure_ascii=False)
 
+                conn.execute("SAVEPOINT scan_article")
                 if target_row is None:
                     article_id = f"art-{uuid.uuid4().hex[:12]}"
                     summary_version = 1 if summary else 0
@@ -231,7 +238,6 @@ class ClippingScanner:
                             now,
                         ),
                     )
-                    report.created_count += 1
                 else:
                     article_id = target_row["id"]
                     old_summary = target_row["summary"]
@@ -281,9 +287,6 @@ class ClippingScanner:
                             article_id,
                         ),
                     )
-                    report.updated_count += 1
-
-                report.indexed_count += 1
 
                 # Sync frontmatter tags if hook registered and frontmatter valid
                 if self.tag_sync_hook and parsed.has_frontmatter and parsed.frontmatter_valid:
@@ -295,7 +298,16 @@ class ClippingScanner:
                     if fill_missing(conn, self.tags, article_id, md_path, parsed, now):
                         recommendations.append(article_id)
                 except (OSError, ValueError) as exc:
+                    conn.execute("ROLLBACK TO scan_article")
                     report.errors.append(f"{rel_path}: {exc}")
+                    continue
+                finally:
+                    conn.execute("RELEASE scan_article")
+                report.indexed_count += 1
+                if target_row is None:
+                    report.created_count += 1
+                else:
+                    report.updated_count += 1
 
             # Mark previously indexed files that disappeared from disk as offline_or_missing (do NOT delete tags/rows)
             all_rows = conn.execute(
