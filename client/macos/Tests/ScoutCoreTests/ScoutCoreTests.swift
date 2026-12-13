@@ -292,10 +292,10 @@ final class ScoutCoreTests: XCTestCase {
         let reversed = ComparisonBuilder.build(articles: Array(selected.reversed()))
         XCTAssertEqual(reversed.first?.id, items.last?.id)
         XCTAssertEqual(reversed.first?.position, 1)
-        // Missing summary displays 待总结
-        let noSummaryArticle = try XCTUnwrap(articles.first(where: { $0.summary == nil || $0.summary?.isEmpty == true }))
-        let noSumItem = ComparisonBuilder.build(articles: [noSummaryArticle]).first
-        XCTAssertEqual(noSumItem?.displaySummary, "待总结")
+        let local = try XCTUnwrap(articles.first { $0.canMarkOriginal })
+        XCTAssertFalse(local.isUncategorized)
+        XCTAssertNotEqual(local.recommendationTier, "待总结")
+        XCTAssertTrue(ComparisonBuilder.build(articles: [local])[0].displaySummary.contains("原文摘录"))
 
         // S14: Manual override from macOS writes back to recommendations & feedback_events
         let target = try XCTUnwrap(articles.first(where: { $0.title == "X状态-工具新版本快讯" }))

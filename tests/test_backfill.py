@@ -6,6 +6,7 @@ from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
 from core.extractor import ExtractedDocument
 from core.frontmatter import parse_markdown_document
+from core.recommender import RecommendationService
 from core.scanner import ClippingScanner
 
 
@@ -40,3 +41,65 @@ class TestBackfill(unittest.TestCase):
         doc = parse_markdown_document((self.vault / result.relative_path).read_text())
         self.assertIn("其他", doc.fields["tags"])
         self.assertEqual(doc.fields["summary"], result.summary)
+
+    def test_rescan_fills_legacy_with_and_without_source_once(self):
+        body = "实验团队完成三组对照实验，召回率由 52% 提高到 80%。\n"
+        local = self.folder / "缺少属性的存量笔记.md"
+        local.write_text(body)
+        online = self.folder / "历史文章.md"
+        prefix = "---\r\nsource: https://example.org/a\r\ncreated: 2025-01-02\r\n# 备注\r\nmemo: 保留\r\n"
+        online.write_bytes((prefix + "tags: [clippings]\r\n---\r\n\r\n" + body).encode())
+        report = self.scanner.scan()
+        self.assertFalse(report.errors)
+        snapshots = {p: p.read_bytes() for p in (local, online)}
+        self.assertTrue(snapshots[online].startswith(prefix.encode()))
+        for path, content in snapshots.items():
+            doc = parse_markdown_document(content.decode())
+            self.assertIn("研究", doc.fields.get("tags", []))
+            self.assertIn("80%", doc.fields["summary"])
+            self.assertTrue(content.endswith(body.encode()))
+        self.assertNotIn("source", parse_markdown_document(local.read_text()).fields)
+        self.scanner.scan()
+        with self.db.connect() as conn:
+            rows = conn.execute("SELECT a.*, r.tier, r.rationale FROM articles a "
+                                "LEFT JOIN recommendations r ON a.id=r.article_id").fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row["status"] for row in rows}, {"indexed", "needs_metadata"})
+            for row in rows:
+                path = self.vault / row["relative_path"]
+                self.assertEqual(path.read_bytes(), snapshots[path])
+                self.assertEqual(row["summary"], parse_markdown_document(path.read_text()).fields["summary"])
+                self.assertEqual(row["summary_version"], 1)
+                self.assertIn(row["tier"], ("精读", "略读", "仅需了解"))
+                self.assertTrue(row["rationale"])
+                tag = conn.execute("SELECT source FROM article_tags a JOIN tags t ON a.tag_id=t.id "
+                                   "WHERE article_id=? AND t.name='研究'", (row["id"],)).fetchone()
+                self.assertEqual(tag["source"], "agent_auto")
+
+    def test_existing_record_and_manual_edits_survive_rescan(self):
+        path = self.folder / "旧笔记.md"
+        path.write_text("---\ntags: [我的分类]\n---\n")
+        self.scanner.scan()
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT * FROM articles").fetchone()
+            self.assertIsNone(row["summary"])
+        service = RecommendationService(self.db)
+        service.recommend_article(row["id"])
+        path.write_text(path.read_text() + "这是一次关于数据处理的对照实验，有三组结果。")
+        self.scanner.scan()
+        doc = parse_markdown_document(path.read_text())
+        self.assertTrue(doc.fields.get("summary"))
+        self.assertEqual(doc.fields["tags"], ["我的分类"])
+        with self.db.connect() as conn:
+            current = conn.execute("SELECT tier FROM recommendations WHERE article_id=? AND is_current=1",
+                                   (row["id"],)).fetchone()
+            self.assertNotEqual(current["tier"], "待总结")
+        service.override_recommendation(row["id"], "精读", reason="我的选择")
+        text = "---\nsummary: 手工概要\ntags: [我的分类]\nmemo: 原值\n---\n正文"
+        path.write_text(text)
+        self.scanner.scan()
+        self.assertEqual(path.read_text(), text)
+        with self.db.connect() as conn:
+            current = conn.execute("SELECT * FROM recommendations WHERE is_current=1").fetchone()
+            self.assertEqual(current["override_reason"], "我的选择")
+            self.assertTrue(current["is_manual_override"])

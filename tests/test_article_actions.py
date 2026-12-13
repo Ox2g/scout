@@ -28,6 +28,8 @@ class ArticleActions(unittest.TestCase):
         self.db.migrate()
         self.scanner = ClippingScanner(self.db, self.vault)
         self.scanner.scan()
+        self.original = self.file.read_text()
+        self.assertTrue(self.original.endswith("正文"))
 
     def rows(self):
         with self.db.connect() as db:
@@ -50,7 +52,7 @@ class ArticleActions(unittest.TestCase):
                     self.assertEqual(self.rows()[0]["attention_choice"], choice)
                 self.assertEqual(self.act("restore", *self.rows()), 0)
                 self.assertIsNone(self.rows()[0]["attention_choice"])
-                self.assertEqual(self.file.read_text(), "正文")
+                self.assertEqual(self.file.read_text(), self.original)
         self.assertEqual(self.act("original", *self.rows()), 0)
         self.file.rename(self.root / "away.md")
         self.scanner.scan()
@@ -102,7 +104,7 @@ class ArticleActions(unittest.TestCase):
         self.assertTrue((assets / "笔记.txt").exists())
         trash = self.vault / ".trash"
         self.assertEqual(next(trash.rglob("图 1.png")).read_bytes(), b"private")
-        self.assertEqual(next(trash.rglob(self.file.name)).read_text(), "正文")
+        self.assertEqual(next(trash.rglob(self.file.name)).read_text(), self.original)
         self.scanner.scan()
         self.assertEqual(self.rows(), [])
 
@@ -125,7 +127,7 @@ class ArticleActions(unittest.TestCase):
         self.file.symlink_to(outside)
         self.assertNotEqual(self.act("delete", *self.rows()), 0)
         self.assertTrue(self.file.is_symlink())
-        self.assertEqual(outside.read_text(), "新内容")
+        self.assertTrue(outside.read_text().endswith("新内容"))
         self.assertEqual(len(self.rows()), 1)
 
     def test_failed_move_restores_files_and_record(self):
@@ -142,7 +144,7 @@ class ArticleActions(unittest.TestCase):
 
         with patch.object(Path, "rename", fail_second):
             self.assertNotEqual(self.act("delete", *self.rows()), 0)
-        self.assertEqual(self.file.read_text(), "正文")
+        self.assertEqual(self.file.read_text(), self.original)
         self.assertEqual(image.read_bytes(), b"image")
         self.assertEqual(len(self.rows()), 1)
 

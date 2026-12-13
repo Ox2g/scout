@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from core.backfill import fill_missing
 from core.db import ScoutDatabase
 from core.frontmatter import (
     ParsedMarkdown,
@@ -18,6 +19,8 @@ from core.frontmatter import (
     parse_markdown_document,
 )
 from core.logging_utils import ScoutLogger, utc_now_iso
+from core.recommender import RecommendationService
+from core.tags_sync import TagSyncService
 from core.writer import vault_write_lock
 
 
@@ -49,7 +52,8 @@ class ClippingScanner:
         self.vault_root = Path(vault_root).resolve()
         self.clippings_subdir = clippings_subdir
         self.logger = logger
-        self.tag_sync_hook = tag_sync_hook
+        self.tags = TagSyncService(db)
+        self.tag_sync_hook = tag_sync_hook or self.tags.sync_from_frontmatter
 
     def scan(self, *, trace_id: str | None = None) -> ScanReport:
         t0 = time.monotonic()
@@ -77,6 +81,8 @@ class ClippingScanner:
                 )
             return report
 
+        if clippings_dir.resolve() != clippings_dir or not clippings_dir.resolve().is_relative_to(self.vault_root):
+            raise ValueError("invalid clippings directory")
         with vault_write_lock(clippings_dir):
             return self._scan_files(clippings_dir, report, tid, t0)
 
@@ -91,6 +97,9 @@ class ClippingScanner:
         for md_path in md_files:
             rel_path = md_path.relative_to(self.vault_root).as_posix()
             seen_paths.add(rel_path)
+            if md_path.is_symlink():
+                report.errors.append(f"{rel_path}: skipped symlink")
+                continue
             try:
                 raw_text = md_path.read_text(encoding="utf-8")
             except (OSError, UnicodeError) as exc:
@@ -107,6 +116,7 @@ class ClippingScanner:
             if norm_url:
                 url_to_paths.setdefault(norm_url, []).append(rel_path)
 
+        recommendations = []
         with self.db.connect() as conn:
             for rel_path, md_path, parsed, content_hash, source_url, norm_url in parsed_entries:
                 existing_by_path = conn.execute(
@@ -281,6 +291,12 @@ class ClippingScanner:
                     tag_list = raw_tags if isinstance(raw_tags, list) else ([raw_tags] if raw_tags else [])
                     self.tag_sync_hook(conn, article_id, [str(t) for t in tag_list], now)
 
+                try:
+                    if fill_missing(conn, self.tags, article_id, md_path, parsed, now):
+                        recommendations.append(article_id)
+                except (OSError, ValueError) as exc:
+                    report.errors.append(f"{rel_path}: {exc}")
+
             # Mark previously indexed files that disappeared from disk as offline_or_missing (do NOT delete tags/rows)
             all_rows = conn.execute(
                 "SELECT id, relative_path, status FROM articles WHERE status NOT IN ('pending_retry')"
@@ -294,6 +310,10 @@ class ClippingScanner:
                             (now, row["id"]),
                         )
                         report.missing_on_disk_count += 1
+
+        recommender = RecommendationService(self.db, logger=self.logger)
+        for article_id in recommendations:
+            recommender.recommend_article(article_id, source_host="scan", trace_id=tid)
 
         if self.logger:
             self.logger.end_operation(
