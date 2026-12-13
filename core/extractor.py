@@ -345,6 +345,10 @@ def generate_grounded_chinese_summary(
                 sentences.append(s)
 
     if not sentences:
+        short = next((line.strip() for line in prose.splitlines()
+                      if line.strip() and not line.strip().startswith("@")), "")
+        if short:
+            return f"**原文摘录**\n\n{short}"
         if description:
             return html.unescape(description).strip()
         return f"文章《{title}》正文较短，建议直接查看原文。"
