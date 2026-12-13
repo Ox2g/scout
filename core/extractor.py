@@ -336,6 +336,8 @@ def generate_grounded_chinese_summary(
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if len(p.strip()) >= 12]
     sentences: list[str] = []
     for para in paragraphs:
+        if re.fullmatch(r"@[a-zA-Z0-9_]+", para):
+            continue
         parts = re.split(r"(?<=[。！？!?])\s*|(?<=\.)\s+", para)
         for part in parts:
             s = " ".join(part.split()).strip()

@@ -50,6 +50,11 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_fallback_omits_an_isolated_author_handle_but_keeps_mentions(self) -> None:
+        sentence = "团队与 @scout_architect 在评测后发布了实验数据。"
+        summary = generate_grounded_chinese_summary("测试", "@scout_architect\n\n" + sentence)
+        self.assertEqual(summary, "**原文摘录**\n\n" + sentence)
+
     def test_summary_reuses_only_selected_body_images_across_file_index_and_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
