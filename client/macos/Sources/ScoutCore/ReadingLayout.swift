@@ -30,6 +30,21 @@ public struct ReadingLayout {
     }
 }
 
+public struct ComparisonAction {
+    private let count: Int
+
+    public init(count: Int) { self.count = count }
+
+    public var isEnabled: Bool { count >= 2 }
+    public var title: String {
+        switch count {
+        case 0: return "概要对比"
+        case 1: return "再选 1 篇对比"
+        default: return "对比已选 (\(count))"
+        }
+    }
+}
+
 public struct ComparisonLayout {
     public let inset: CGFloat = 20
     public let spacing: CGFloat = 16

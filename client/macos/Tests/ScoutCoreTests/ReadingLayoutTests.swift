@@ -2,6 +2,15 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    func testComparisonActionExplainsSelectionBeforeItIsEnabled() {
+        XCTAssertEqual(ComparisonAction(count: 0).title, "概要对比")
+        XCTAssertEqual(ComparisonAction(count: 1).title, "再选 1 篇对比")
+        XCTAssertEqual(ComparisonAction(count: 4).title, "对比已选 (4)")
+        for count in 0...5 {
+            XCTAssertEqual(ComparisonAction(count: count).isEnabled, count >= 2)
+        }
+    }
+
     func testReadingMeasureIncreasesTypeSizeAndInsetsWithSpace() {
         let compact = ReadingMeasure(width: 320)
         let regular = ReadingMeasure(width: 460)
