@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import ScoutCore
+@testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
     private func makeTempDir() throws -> URL {
@@ -60,6 +61,49 @@ final class ScoutCoreTests: XCTestCase {
         try proc.run()
         proc.waitUntilExit()
         XCTAssertEqual(proc.terminationStatus, 0, "Failed to seed SQLite test fixture")
+    }
+
+    @MainActor
+    func testArticleManagement() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault")
+        let dbURL = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: dbURL, vaultURL: vault)
+        let root = URL(fileURLWithPath: #filePath + "/../../../../..").standardizedFileURL
+        let selection = VaultSelection(clippingsDirectory: vault.appendingPathComponent("Clippings"),
+                                       databasePath: dbURL.path)
+        let vm = AppViewModel(repoRoot: root, launchVault: selection,
+                              vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")),
+                              useSavedVault: false)
+        vm.selectScope(.needsAttention)
+        let pending = try XCTUnwrap(vm.filteredArticles.first)
+        XCTAssertTrue(pending.canMarkOriginal)
+        vm.selectArticle(pending)
+        vm.toggleMultiSelect(pending.id)
+        await vm.perform(.original, on: [pending])
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertTrue(vm.filteredArticles.isEmpty)
+        XCTAssertNil(vm.selectedArticle)
+        XCTAssertNil(vm.loadedDocument)
+        XCTAssertTrue(vm.multiSelectedIDs.isEmpty)
+        let marked = try XCTUnwrap(vm.allArticles.first { $0.id == pending.id })
+        XCTAssertEqual(marked.attentionLabel, "本地原创")
+        await vm.perform(.restore, on: [marked])
+        XCTAssertEqual(vm.needsAttentionCount, 1)
+        await vm.perform(.ignore, on: vm.batchTargets)
+        XCTAssertEqual(vm.needsAttentionCount, 0)
+        vm.selectScope(.all)
+        let article = try XCTUnwrap(vm.filteredArticles.first { $0.status == "indexed" })
+        vm.selectArticle(article)
+        vm.multiSelectedIDs = [article.id, pending.id]
+        vm.enterComparison()
+        await vm.perform(.delete, on: [article])
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertFalse(vm.allArticles.contains { $0.id == article.id })
+        XCTAssertNotEqual(vm.selectedArticleID, article.id)
+        XCTAssertFalse(vm.isComparing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: vault.appendingPathComponent(article.relativePath).path))
     }
 
     func testS09FilteringTodaySearchMultiTagAndDateRange() throws {

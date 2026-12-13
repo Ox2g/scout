@@ -26,7 +26,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ScoutCoreTests",
-            dependencies: ["ScoutCore"],
+            dependencies: ["ScoutCore", "ScoutApp"],
             path: "Tests/ScoutCoreTests"
         ),
     ]

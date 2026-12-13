@@ -20,6 +20,9 @@ public struct ArticleRecord: Identifiable, Hashable, Sendable {
     public let policyVersion: Int
     public let isManualOverride: Bool
     public let overrideReason: String
+    public let contentHash: String?
+    public let attentionChoice: String?
+    public let hasConflict: Bool
 
     public var displaySummary: String {
         let trimmed = (summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,7 +41,23 @@ public struct ArticleRecord: Identifiable, Hashable, Sendable {
     }
 
     public var needsAttention: Bool {
-        status != "indexed"
+        status != "indexed" && attentionChoice == nil
+    }
+
+    public var canMarkOriginal: Bool {
+        status == "needs_metadata" && sourceURL == nil && !hasConflict && attentionChoice != "original"
+    }
+
+    public var attentionLabel: String? {
+        if attentionChoice == "original" { return "本地原创" }
+        if attentionChoice == "ignore" { return "已忽略待补" }
+        switch status {
+        case "needs_metadata": return canMarkOriginal ? "缺少来源" : "请检查文章属性"
+        case "offline_or_missing": return "文件缺失或离线"
+        case "pending_retry": return "收录待重试"
+        case "conflict": return "来源重复"
+        default: return nil
+        }
     }
 }
 

@@ -77,6 +77,10 @@ public final class SQLiteStore {
             }
         }
 
+        // Older indexes migrate on the first scan or article command.
+        let choice = sqlite3_table_column_metadata(db, nil, "articles", "attention_choice",
+                                                  nil, nil, nil, nil, nil) == SQLITE_OK
+            ? "a.attention_choice" : "NULL"
         let sql = """
             SELECT
                 a.id, a.source_url, a.relative_path, a.title, a.authors_json,
@@ -86,7 +90,8 @@ public final class SQLiteStore {
                 COALESCE(r.rationale, CASE WHEN a.summary IS NULL OR TRIM(a.summary) = '' THEN '缺少概要，显示为待总结。' ELSE '' END) AS rec_rationale,
                 COALESCE(r.policy_version, 1) AS policy_version,
                 COALESCE(r.is_manual_override, 0) AS is_manual_override,
-                COALESCE(r.override_reason, '') AS override_reason
+                COALESCE(r.override_reason, '') AS override_reason,
+                a.content_hash, \(choice), a.conflict_details
             FROM articles a
             LEFT JOIN recommendations r ON r.article_id = a.id AND r.is_current = 1
             ORDER BY COALESCE(a.created_date, '') DESC, a.updated_at_utc DESC
@@ -122,7 +127,10 @@ public final class SQLiteStore {
                     recommendationRationale: columnText(stmt, 14) ?? "",
                     policyVersion: Int(sqlite3_column_int(stmt, 15)),
                     isManualOverride: sqlite3_column_int(stmt, 16) != 0,
-                    overrideReason: columnText(stmt, 17) ?? ""
+                    overrideReason: columnText(stmt, 17) ?? "",
+                    contentHash: columnText(stmt, 18),
+                    attentionChoice: columnText(stmt, 19),
+                    hasConflict: columnText(stmt, 20) != nil
                 )
             )
         }

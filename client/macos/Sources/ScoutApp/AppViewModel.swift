@@ -2,6 +2,19 @@ import Foundation
 import ScoutCore
 import SwiftUI
 
+enum ArticleAction: String {
+    case ignore, original, restore, delete
+
+    var title: String {
+        switch self {
+        case .ignore: return "忽略待补"
+        case .original: return "标记为本地原创"
+        case .restore: return "恢复待补提示"
+        case .delete: return "删除收录"
+        }
+    }
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
     @Published private(set) var vault: VaultSelection
@@ -78,16 +91,51 @@ final class AppViewModel: ObservableObject {
         allArticles.filter(\.needsAttention).count
     }
 
+    var batchTargets: [ArticleRecord] {
+        filteredArticles.filter { $0.needsAttention && (multiSelectedIDs.isEmpty || multiSelectedIDs.contains($0.id)) }
+    }
+
+    func perform(_ action: ArticleAction, on articles: [ArticleRecord]) async {
+        guard !isScanning, !articles.isEmpty else { return }
+        isScanning = true
+        statusBanner = nil
+        defer { isScanning = false }
+        do {
+            let proc = command(vault, useSelectedClippings: usesSelectedClippings,
+                               arguments: ["article", action.rawValue])
+            let snapshots = articles.map { article -> [String: Any] in
+                ["id": article.id, "relative_path": article.relativePath,
+                 "status": article.status, "content_hash": article.contentHash as Any? ?? NSNull()]
+            }
+            let data = try JSONSerialization.data(withJSONObject: snapshots)
+            let status = try await run(proc, input: data)
+            guard status == 0 else {
+                errorMessage = "\(action.title)失败，请检查文件、资料库权限并重新扫描。"
+                return
+            }
+            multiSelectedIDs.subtract(articles.map(\.id))
+            if multiSelectedIDs.count < 2 { isComparing = false }
+            reload()
+            if errorMessage == nil {
+                statusBanner = action == .delete ? "已删除收录，可在资料库 .trash 中找回移走的文件。"
+                    : "\(action.title) · \(articles.count) 篇"
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func reload() {
         errorMessage = nil
         do {
             let index = try IndexContents(vault)
             installIndex(index)
-            if let currentId = selectedArticleID, let art = allArticles.first(where: { $0.id == currentId }) {
+            if let currentId = selectedArticleID, let art = filteredArticles.first(where: { $0.id == currentId }) {
                 self.loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: art)
             } else if let first = filteredArticles.first {
                 selectArticle(first)
             } else {
+                self.selectedArticleID = nil
                 self.loadedDocument = nil
             }
         } catch {
@@ -237,6 +285,7 @@ final class AppViewModel: ObservableObject {
         var arguments: [String] = []
         let configuredPython = environment["SCOUT_PYTHON"]
             ?? (Bundle.main.object(forInfoDictionaryKey: "ScoutPythonExecutable") as? String)
+            ?? Self.versionedPython(in: environment["PATH"] ?? "")
         if let python = configuredPython, !python.isEmpty {
             proc.executableURL = URL(fileURLWithPath: python)
         } else {
@@ -261,11 +310,29 @@ final class AppViewModel: ObservableObject {
         return proc
     }
 
-    private func run(_ proc: Process) async throws -> Int32 {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
+    private static func versionedPython(in path: String) -> String? {
+        for directory in path.split(separator: ":") where directory.hasPrefix("/") {
+            for minor in (11...15).reversed() {
+                let candidate = "\(directory)/python3.\(minor)"
+                if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
+            }
+        }
+        return nil
+    }
+
+    private func run(_ proc: Process, input: Data? = nil) async throws -> Int32 {
+        let pipe = input.map { _ in Pipe() }
+        if let pipe { proc.standardInput = pipe }
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
             proc.terminationHandler = { process in continuation.resume(returning: process.terminationStatus) }
             do {
                 try proc.run()
+                if let pipe, let input {
+                    DispatchQueue.global().async {
+                        defer { try? pipe.fileHandleForWriting.close() }
+                        try? pipe.fileHandleForWriting.write(contentsOf: input)
+                    }
+                }
             } catch {
                 continuation.resume(throwing: error)
             }
