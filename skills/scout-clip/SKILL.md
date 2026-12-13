@@ -25,7 +25,7 @@ description: 收录普通网页、微信公众号文章、X 状态与 X 长文�
      - 团队将 96 个多步骤任务分成三组进行对照。
      - 清单记录基线提交、工作区路径和验证结果，方便接手者复查。
 
-     ![一次通过率提高了 33 个百分点](https://cdn.example.org/handoff-experiment.png)
+     ![一次通过率提高了 33 个百分点](https://cdn.example.org/handoff-experiment.svg)
 
      **适用范围** 这组数据只覆盖参与实验的任务。复用前可细读原文的验证清单。
      ```

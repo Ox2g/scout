@@ -7,10 +7,25 @@ import unittest
 from pathlib import Path
 
 from core.db import ScoutDatabase
+from core.frontmatter import parse_markdown_document
 from scripts.ops.setup_acceptance_env import build_acceptance_environment
 
 
 class TestAcceptanceEnvironmentSetup(unittest.TestCase):
+    def test_acceptance_has_a_readable_chart_in_both_summary_and_body(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_acceptance_environment(Path(tmp) / "demo")
+            vault = Path(result["vault_root"])
+            article = next((vault / "Clippings").glob("长程 Agent*.md"))
+            doc = parse_markdown_document(article.read_text())
+            summary = doc.fields["summary"]
+            self.assertIn("**54% 升至 87%**", summary)
+            self.assertIn("\n- ", summary)
+            self.assertIn("### ", summary)
+            embed = next(line for line in summary.splitlines() if line.startswith("![["))
+            self.assertIn(embed, doc.body)
+            self.assertIn("87%", (vault / embed[3:-2]).read_text())
+
     def test_build_isolated_acceptance_environment_is_reproducible(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / ".runtime-test" / "acceptance"

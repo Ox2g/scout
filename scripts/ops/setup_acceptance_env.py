@@ -42,12 +42,32 @@ TODAY_BLOG_HTML = """<!DOCTYPE html>
     <h2>核心验证清单</h2>
     <blockquote>每次交接必须附带基线提交号、隔离工作区路径与实际测试命令输出。</blockquote>
     <pre><code class="language-bash">python3 -m unittest discover -s tests -v</code></pre>
-    <img src="https://cdn.example.org/handoff-experiment.png" alt="对照实验结果图">
+    <img src="https://cdn.example.org/handoff-experiment.svg" alt="对照实验结果图">
     <p>更多方法参考 <a href="https://example.org/harness-checklist">工程交接指南</a>。</p>
   </article>
 </body>
 </html>
 """
+
+HANDOFF_SUMMARY = """引入交接清单和验证命令后，任务一次通过率从 **54% 升至 87%**。
+
+### 实验怎么做
+- 团队针对 **96 个多步骤任务**做了三组对照实验。
+- 每次交接留下基线提交号、工作区路径和测试输出，方便接手者复查。
+
+![一次通过率提高了 33 个百分点](https://cdn.example.org/handoff-experiment.svg)
+
+**适用范围** 这组数据只覆盖参与实验的任务。复用前可细读原文的验证清单。"""
+
+HANDOFF_CHART = """<svg xmlns="http://www.w3.org/2000/svg" width="640" height="176" viewBox="0 0 640 176">
+  <rect width="640" height="176" rx="16" fill="#f0f4f8"/>
+  <rect x="132" y="38" width="248.4" height="32" rx="6" fill="#91a5bc"/>
+  <rect x="132" y="106" width="400.2" height="32" rx="6" fill="#147d73"/>
+  <g fill="#182f43" font-size="26" font-family="sans-serif">
+    <text x="28" y="64">引入前</text><text x="398" y="64">54%</text>
+    <text x="28" y="132">引入后</text><text x="550" y="132">87%</text>
+  </g>
+</svg>"""
 
 TODAY_WECHAT_HTML = """<!DOCTYPE html>
 <html>
@@ -193,13 +213,16 @@ def _seed_fixture(target_dir: Path) -> dict[str, object]:
         db=db,
         vault_root=vault_dir,
         html_fetcher=lambda url: sample_pages[url],
-        image_fetcher=lambda url: (TINY_PNG_BYTES, "png"),
+        image_fetcher=lambda url: (HANDOFF_CHART.encode(), "svg") if url.endswith(".svg") else (TINY_PNG_BYTES, "png"),
         logger=logger,
         recommender=rec_svc,
     )
     clipped_today = []
     for url in sample_pages:
-        res = clipper.clip_url(url, created_date=today_str, source_host="antigravity")
+        res = clipper.clip_url(
+            url, created_date=today_str, source_host="antigravity",
+            provided_summary=HANDOFF_SUMMARY if sample_pages[url] == TODAY_BLOG_HTML else None,
+        )
         clipped_today.append({"article_id": res.article_id, "title": res.title, "tier": res.recommendation_tier})
 
     # 3. Record one blocked WeChat sample as pending_retry so "待补资料" view is testable
