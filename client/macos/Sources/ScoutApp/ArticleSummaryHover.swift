@@ -10,15 +10,17 @@ struct ArticleSummaryHover: ViewModifier {
     @State private var isOverPreview = false
     @State private var showsPreview = false
 
-    private var wantsPreview: Bool { isOverRow || isOverPreview }
+    private var wantsPreview: Bool { !article.isPendingRetry && (isOverRow || isOverPreview) }
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .onHover { isOverRow = $0 }
             .contextMenu {
-                Button("预览概要") { showsPreview = true }
-                Divider()
+                if !article.isPendingRetry {
+                    Button("预览概要") { showsPreview = true }
+                    Divider()
+                }
                 ArticleActionsMenu(vm: vm, article: article)
             }
             .task(id: wantsPreview) {

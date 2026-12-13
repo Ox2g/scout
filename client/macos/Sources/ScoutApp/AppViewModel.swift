@@ -219,6 +219,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func toggleMultiSelect(_ articleID: String) {
+        guard !allArticles.contains(where: { $0.id == articleID && $0.isPendingRetry }) else { return }
         if multiSelectedIDs.contains(articleID) {
             multiSelectedIDs.remove(articleID)
             if !ComparisonAction(count: multiSelectedIDs.count).isEnabled {
@@ -267,7 +268,7 @@ final class AppViewModel: ObservableObject {
                 try await scan(vault, useSelectedClippings: usesSelectedClippings)
                 reload()
                 if errorMessage == nil {
-                    statusBanner = "资料库重新扫描完成，已同步最新路径、概要与手工标签。"
+                    statusBanner = "重新扫描完成，已检查并补齐分类、概要和阅读建议。"
                 }
             } catch {
                 errorMessage = error.localizedDescription

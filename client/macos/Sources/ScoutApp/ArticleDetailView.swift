@@ -46,10 +46,10 @@ struct ArticleActionsMenu: View {
             if article.canMarkOriginal {
                 Button("标记为本地原创") { vm.request(.original, article: article) }
             }
-            if article.attentionChoice != nil {
+            if !article.isPendingRetry && article.attentionChoice != nil {
                 Button("恢复待补提示") { vm.request(.restore, article: article) }
             }
-            if article.status != "indexed" { Divider() }
+            if !article.isPendingRetry && article.status != "indexed" { Divider() }
             Button("删除收录…", role: .destructive) { vm.request(.delete, article: article) }
         }
         .disabled(vm.isScanning)
@@ -66,13 +66,13 @@ struct ArticleDetailView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = ReadingLayout(width: proxy.size.width)
+            let layout = ReadingLayout(width: article.isPendingRetry ? min(proxy.size.width, 760) : proxy.size.width)
             let measure = ReadingMeasure(width: layout.articleWidth)
             HStack(alignment: .top, spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         headerSection
-                        if layout.summaryWidth == nil {
+                        if !article.isPendingRetry && layout.summaryWidth == nil {
                             recommendationCard(layout.summaryMeasure)
                         }
                         Divider()
@@ -216,7 +216,15 @@ struct ArticleDetailView: View {
     @ViewBuilder
     private var documentBodySection: some View {
         if let doc = vm.loadedDocument {
-            if !doc.fileReadable {
+            if article.isPendingRetry {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("待重试", systemImage: "arrow.clockwise.circle").font(.headline)
+                    Text(article.retryReason ?? "尚未取得正文")
+                    Text("请在浏览器中确认原文可以打开后，将链接重新交给 Agent 收录。成功后会自动补齐分类、概要和阅读建议。")
+                        .foregroundStyle(.secondary)
+                }
+                .textSelection(.enabled)
+            } else if !doc.fileReadable {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("本地文件暂不可读", systemImage: "icloud.slash")
                         .font(.headline)

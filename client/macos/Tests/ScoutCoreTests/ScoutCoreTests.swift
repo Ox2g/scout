@@ -12,7 +12,7 @@ final class ScoutCoreTests: XCTestCase {
     }
 
     private func seedDatabase(at dbURL: URL, vaultURL: URL, legacyFormatOnly: Bool = false,
-                              extraPending: Int = 0) throws {
+                              extraPending: Int = 0, retries: Bool = false) throws {
         // Initialize schema via Python core.db + synthetic fixtures so Swift tests validate real SQLite contract
         let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ScoutCoreTests
@@ -48,6 +48,13 @@ final class ScoutCoreTests: XCTestCase {
                 ids = [r['id'] for r in conn.execute('SELECT id FROM articles').fetchall()]
             for aid in ids:
                 rec_svc.recommend_article(aid)
+            if sys.argv[5] == "retry":
+                from core.writer import ClippingWriter
+                writer = ClippingWriter(db, vault)
+                writer.record_pending_retry("https://example.org/a", "访问受限")
+                ignored = writer.record_pending_retry("https://example.org/b", "访问受限")
+                with db.connect() as conn:
+                    conn.execute("UPDATE articles SET attention_choice='ignore' WHERE id=?", (ignored,))
             if sys.argv[3] == "legacy":
                 with db.connect() as conn:
                     conn.execute("UPDATE tags SET kind='format' WHERE name='工具发布'")
@@ -61,6 +68,7 @@ final class ScoutCoreTests: XCTestCase {
             dbURL.path,
             legacyFormatOnly ? "legacy" : "current",
             String(extraPending),
+            retries ? "retry" : "regular",
         ]
         try proc.run()
         proc.waitUntilExit()
@@ -148,6 +156,32 @@ final class ScoutCoreTests: XCTestCase {
         XCTAssertNotEqual(vm.selectedArticleID, article.id)
         XCTAssertFalse(vm.isComparing)
         XCTAssertFalse(FileManager.default.fileExists(atPath: vault.appendingPathComponent(article.relativePath).path))
+    }
+
+    @MainActor
+    func testRetryQueueIsSeparateEvenAfterPreviousIgnore() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault")
+        let db = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: db, vaultURL: vault, retries: true)
+        let vm = AppViewModel(repoRoot: dir, launchVault: VaultSelection(
+            clippingsDirectory: vault.appendingPathComponent("Clippings"), databasePath: db.path),
+            vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
+        XCTAssertEqual(vm.uncategorizedCount, 0)
+        XCTAssertEqual(vm.needsAttentionCount, 1)
+        vm.selectScope(.pendingRetry)
+        XCTAssertEqual(vm.filteredArticles.count, 2)
+        XCTAssertTrue(vm.batchTargets.isEmpty)
+        for article in vm.filteredArticles {
+            XCTAssertTrue(article.isPendingRetry)
+            XCTAssertEqual(article.recommendationTier, "待重试")
+            XCTAssertFalse(article.displaySummary.contains("待总结"))
+            XCTAssertTrue(article.recommendationRationale.isEmpty)
+            vm.toggleMultiSelect(article.id)
+        }
+        XCTAssertTrue(vm.multiSelectedIDs.isEmpty)
+        XCTAssertTrue(ComparisonBuilder.build(articles: vm.filteredArticles).isEmpty)
     }
 
     func testS09FilteringTodaySearchMultiTagAndDateRange() throws {

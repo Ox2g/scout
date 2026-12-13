@@ -86,8 +86,10 @@ public final class SQLiteStore {
                 a.id, a.source_url, a.relative_path, a.title, a.authors_json,
                 a.published_date, a.created_date, a.description, a.summary,
                 a.summary_version, a.status, a.source_type, a.retry_reason,
-                COALESCE(r.tier, CASE WHEN a.summary IS NULL OR TRIM(a.summary) = '' THEN '待总结' ELSE '略读' END) AS rec_tier,
-                COALESCE(r.rationale, CASE WHEN a.summary IS NULL OR TRIM(a.summary) = '' THEN '缺少概要，显示为待总结。' ELSE '' END) AS rec_rationale,
+                CASE WHEN a.status = 'pending_retry' THEN '待重试'
+                     ELSE COALESCE(r.tier, CASE WHEN a.summary IS NULL OR TRIM(a.summary) = '' THEN '待总结' ELSE '略读' END) END,
+                CASE WHEN a.status = 'pending_retry' THEN ''
+                     ELSE COALESCE(r.rationale, CASE WHEN a.summary IS NULL OR TRIM(a.summary) = '' THEN '缺少概要，显示为待总结。' ELSE '' END) END,
                 COALESCE(r.policy_version, 1) AS policy_version,
                 COALESCE(r.is_manual_override, 0) AS is_manual_override,
                 COALESCE(r.override_reason, '') AS override_reason,

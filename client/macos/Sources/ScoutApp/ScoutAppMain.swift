@@ -55,6 +55,7 @@ struct MainWindowView: View {
                 scopeRow(title: "全部文章", icon: "tray.full", count: vm.allArticles.count, scope: .all)
                 scopeRow(title: "待分类", icon: "tag.slash", count: vm.uncategorizedCount, scope: .uncategorized)
                 scopeRow(title: "待补资料", icon: "exclamationmark.circle", count: vm.needsAttentionCount, scope: .needsAttention)
+                scopeRow(title: "待重试", icon: "arrow.clockwise.circle", count: vm.allArticles.filter(\.isPendingRetry).count, scope: .pendingRetry)
             }
 
             Section("收藏日期") {
@@ -242,7 +243,8 @@ struct MainWindowView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 2)
-            .help("勾选用于对比概要或批量清除待补")
+            .disabled(article.isPendingRetry)
+            .help(article.isPendingRetry ? "取得正文后可参与对比" : "勾选用于对比概要或批量清除待补")
             .accessibilityLabel("参与概要对比，\(article.title)")
             .accessibilityValue(isChecked ? "已勾选" : "未勾选")
 
@@ -260,7 +262,7 @@ struct MainWindowView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(article.needsAttention ? Color.orange : Color.secondary)
                 }
-                Text(verbatim: MarkdownLoader.summaryExcerpt(article.summary))
+                Text(verbatim: article.isPendingRetry ? article.displaySummary : MarkdownLoader.summaryExcerpt(article.summary))
                     .font(.caption)
                     .foregroundStyle(article.displaySummary == "待总结" ? .orange : .primary)
                     .lineLimit(2)
