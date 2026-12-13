@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("migrate", help="Run SQLite migrations and seed defaults")
     sub.add_parser("scan", help="Scan Clippings/ directory and sync manual Markdown tags")
     article = sub.add_parser("article", help="Manage articles using selection snapshots on stdin (JSON)")
-    article.add_argument("action", choices=["ignore", "restore", "original"])
+    article.add_argument("action", choices=["ignore", "restore", "original", "delete"])
 
     clip_p = sub.add_parser("clip", help="Clip a URL or captured HTML into Obsidian and SQLite")
     clip_p.add_argument("url", help="Article source URL")
@@ -107,8 +107,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "article":
         try:
-            apply_action(db, args.action, json.load(sys.stdin))
-        except ValueError as exc:
+            apply_action(db, cfg.vault_root, args.action, json.load(sys.stdin))
+        except (ValueError, OSError) as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
         return 0

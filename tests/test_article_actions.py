@@ -1,4 +1,6 @@
+import fcntl
 import io
+import os
 import json
 import tempfile
 import unittest
@@ -9,13 +11,14 @@ from unittest.mock import patch
 from core.cli import main
 from core.db import ScoutDatabase
 from core.scanner import ClippingScanner
+from core.writer import ClippingWriter
 
 
 class ArticleActions(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.vault = self.root / "vault"
         self.folder = self.vault / "Clippings"
         self.folder.mkdir(parents=True)
@@ -66,3 +69,78 @@ class ArticleActions(unittest.TestCase):
         self.assertNotEqual(self.act("original", self.rows()[1]), 0)
         self.assertEqual(self.act("ignore", *self.rows()), 0)
         self.assertEqual([r["attention_choice"] for r in self.rows()], ["ignore", "ignore"])
+
+    def test_scan_locks_the_directory_before_reading(self):
+        original = Path.read_text
+
+        def read(path, **kwargs):
+            if path == self.file:
+                fd = os.open(self.folder, os.O_RDONLY)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    os.close(fd)
+            return original(path, **kwargs)
+
+        with patch.object(Path, "read_text", read):
+            self.scanner.scan()
+
+    def test_delete_trashes_markdown_and_private_images_and_does_not_reindex(self):
+        assets = self.folder / "_resources" / self.file.stem
+        assets.mkdir(parents=True)
+        (assets / "图 1.png").write_bytes(b"private")
+        shared = assets / "共用.jpg"
+        shared.write_bytes(b"shared")
+        (self.vault / "引用.md").write_text("![[共用.jpg]]")
+        (assets / "笔记.txt").write_text("unrelated")
+        self.assertEqual(self.act("delete", *self.rows()), 0)
+        self.assertFalse(self.file.exists())
+        self.assertFalse((assets / "图 1.png").exists())
+        self.assertEqual(shared.read_bytes(), b"shared")
+        self.assertTrue((assets / "笔记.txt").exists())
+        trash = self.vault / ".trash"
+        self.assertEqual(next(trash.rglob("图 1.png")).read_bytes(), b"private")
+        self.assertEqual(next(trash.rglob(self.file.name)).read_text(), "正文")
+        self.scanner.scan()
+        self.assertEqual(self.rows(), [])
+
+    def test_missing_and_failed_capture_can_be_removed(self):
+        self.file.unlink()
+        self.scanner.scan()
+        ClippingWriter(self.db, self.vault).record_pending_retry("https://example.org", "blocked")
+        for row in self.rows():
+            self.assertEqual(self.act("delete", row), 0)
+        self.assertEqual(self.rows(), [])
+
+    def test_stale_or_unsafe_deletion_keeps_record(self):
+        old = self.rows()[0]
+        self.file.write_text("新内容")
+        self.assertNotEqual(self.act("delete", old), 0)
+        self.scanner.scan()
+        self.assertNotEqual(self.act("delete", old), 0)
+        outside = self.root / "outside.md"
+        self.file.rename(outside)
+        self.file.symlink_to(outside)
+        self.assertNotEqual(self.act("delete", *self.rows()), 0)
+        self.assertTrue(self.file.is_symlink())
+        self.assertEqual(outside.read_text(), "新内容")
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_failed_move_restores_files_and_record(self):
+        assets = self.folder / "_resources" / self.file.stem
+        assets.mkdir(parents=True)
+        image = assets / "a.png"
+        image.write_bytes(b"image")
+        rename = Path.rename
+
+        def fail_second(path, target):
+            if path == image:
+                raise OSError("busy")
+            return rename(path, target)
+
+        with patch.object(Path, "rename", fail_second):
+            self.assertNotEqual(self.act("delete", *self.rows()), 0)
+        self.assertEqual(self.file.read_text(), "正文")
+        self.assertEqual(image.read_bytes(), b"image")
+        self.assertEqual(len(self.rows()), 1)
