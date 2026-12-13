@@ -28,15 +28,21 @@ struct ComparisonView: View {
 
             Divider()
 
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(vm.comparisonCards) { card in
-                        ComparisonCardView(card: card, vaultRoot: vm.vault.vaultRoot) {
-                            vm.jumpFromComparison(to: card.article)
+            GeometryReader { proxy in
+                let cards = vm.comparisonCards
+                let layout = ComparisonLayout(width: proxy.size.width, count: cards.count)
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: layout.spacing) {
+                        ForEach(cards) { card in
+                            ComparisonCardView(card: card, vaultRoot: vm.vault.vaultRoot, width: layout.cardWidth) {
+                                vm.jumpFromComparison(to: card.article)
+                            }
                         }
                     }
+                    .padding(.horizontal, layout.inset)
+                    .padding(.bottom, layout.inset)
+                    .frame(minWidth: proxy.size.width, alignment: .top)
                 }
-                .padding(20)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -46,6 +52,7 @@ struct ComparisonView: View {
 private struct ComparisonCardView: View {
     let card: ComparisonCard
     let vaultRoot: URL
+    let width: CGFloat
     let onOpenDetail: () -> Void
 
     private var previewTags: [String] {
@@ -91,10 +98,11 @@ private struct ComparisonCardView: View {
                     .font(.callout)
                     .foregroundStyle(.orange)
             } else {
-                ScrollView {
-                    SummaryContent(summary: card.displaySummary, article: card.article, vaultRoot: vaultRoot)
+                let summary = SummaryContent(summary: card.displaySummary, article: card.article, vaultRoot: vaultRoot)
+                ViewThatFits(in: .vertical) {
+                    summary.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { summary }
                 }
-                .frame(maxHeight: 280)
             }
 
             if !card.article.recommendationRationale.isEmpty {
@@ -103,8 +111,6 @@ private struct ComparisonCardView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(4)
             }
-
-            Spacer()
 
             HStack {
                 Button("查看原文详情", action: onOpenDetail)
@@ -118,7 +124,7 @@ private struct ComparisonCardView: View {
             }
         }
         .padding(16)
-        .frame(minWidth: 320, maxWidth: 320, minHeight: 440, alignment: .topLeading)
+        .frame(width: width, alignment: .topLeading)
         .background(Color(nsColor: .controlBackgroundColor))
         .overlay(
             RoundedRectangle(cornerRadius: 12)

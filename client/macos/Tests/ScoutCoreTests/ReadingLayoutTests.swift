@@ -2,6 +2,20 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    func testComparisonSharesWidthAfterAccountingForGuttersAndGaps() {
+        XCTAssertEqual(ComparisonLayout(width: 960, count: 2).cardWidth, 452)
+        XCTAssertEqual(ComparisonLayout(width: 1600, count: 3).cardWidth, 509)
+        XCTAssertEqual(ComparisonLayout(width: 1944, count: 2).cardWidth, 800)
+        XCTAssertEqual(ComparisonLayout(width: 1944, count: 4).cardWidth, 464)
+    }
+
+    func testComparisonKeepsReadableCardsForOverflowAndEmptySelection() {
+        for count in [0, 1, 2, 10] {
+            XCTAssertEqual(ComparisonLayout(width: 320, count: count).cardWidth, 320)
+        }
+        XCTAssertEqual(ComparisonLayout(width: 820, count: 8).cardWidth, 320)
+    }
+
     func testNarrowReaderKeepsSummaryInlineAndLimitsLineLength() {
         for width: CGFloat in [0, 360, 620, 820, 1080, 1119] {
             let layout = ReadingLayout(width: width)

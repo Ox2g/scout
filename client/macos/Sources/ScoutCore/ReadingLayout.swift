@@ -16,3 +16,15 @@ public struct ReadingLayout {
         summaryWidth = available - articleWidth
     }
 }
+
+public struct ComparisonLayout {
+    public let inset: CGFloat = 20
+    public let spacing: CGFloat = 16
+    public let cardWidth: CGFloat
+
+    public init(width: CGFloat, count: Int) {
+        let columns = CGFloat(max(1, count))
+        let available = width - 2 * inset - (columns - 1) * spacing
+        cardWidth = min(800, max(320, (available / columns).rounded(.down)))
+    }
+}
