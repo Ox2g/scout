@@ -14,13 +14,12 @@ struct MarkdownBlockView: View {
 
         case let .heading(_, level, text):
             markdownText(text)
-                .font(level == 1 ? .title2.bold() : (level == 2 ? .title3.bold() : .headline))
+                .font(level == 1 ? .title2.bold() : .title3.bold())
                 .padding(.top, 6)
                 .textSelection(.enabled)
 
         case let .paragraph(_, text):
             markdownText(text)
-                .font(.body)
                 .lineSpacing(5)
                 .textSelection(.enabled)
 
@@ -60,7 +59,7 @@ struct MarkdownBlockView: View {
                 Text(bullet)
                     .foregroundStyle(.secondary)
                 markdownText(text)
-                    .lineSpacing(isSummary ? 3 : 0)
+                    .lineSpacing(4)
                     .textSelection(.enabled)
             }
 
