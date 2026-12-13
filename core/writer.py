@@ -580,7 +580,16 @@ class ClippingWriter:
         delimiter = next(i for i, line in enumerate(lines[1:], 1) if line.strip() == "---")
         prefix = "".join(lines[: delimiter + 1])
         body = "".join(lines[delimiter + 1 :])
-        new_text = prefix + self._rewrite_image_links(body, downloaded, append_missing=False)
+        # Restrict edits to the literal summary block written by Scout. A memo
+        # or other property can contain exactly the same Markdown reference.
+        repaired = re.sub(
+            r"^summary:[ \t]*\|-?[ \t]*\n(?:[ \t].*\n|\n)*",
+            lambda block: self._rewrite_summary_images(block.group(), downloaded),
+            prefix,
+            flags=re.MULTILINE,
+        )
+        new_text = repaired + self._rewrite_image_links(body, downloaded, append_missing=False)
+        summary = parse_markdown_document(new_text).fields["summary"].strip() if repaired != prefix else None
         if new_text != latest:
             tmp_md = abs_path.with_name(f".{abs_path.name}.{uuid.uuid4().hex[:6]}.tmp")
             try:
@@ -597,10 +606,12 @@ class ClippingWriter:
             conn.execute(
                 """
                 UPDATE articles
-                SET missing_images_json = ?, content_hash = ?, updated_at_utc = ?
+                SET missing_images_json = ?, content_hash = ?, updated_at_utc = ?,
+                    summary = COALESCE(?, summary),
+                    summary_version = summary_version + CASE WHEN ? IS NOT NULL AND summary IS NOT ? THEN 1 ELSE 0 END
                 WHERE id = ?
                 """,
-                (json.dumps(still_missing, ensure_ascii=False), content_hash, now, article_id),
+                (json.dumps(still_missing, ensure_ascii=False), content_hash, now, summary, summary, summary, article_id),
             )
 
         return SaveResult(

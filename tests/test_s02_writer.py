@@ -5,11 +5,45 @@ import unittest
 from pathlib import Path
 
 from core.db import ScoutDatabase
+from core.frontmatter import parse_markdown_document
 from core.writer import ClippingPayload, ClippingWriter, ImageAsset
 from tests.fixtures.synthetic_vault import TINY_PNG_BYTES
 
 
 class TestS02ClippingWriter(unittest.TestCase):
+    def test_retry_repairs_summary_in_place_without_rewriting_other_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = ScoutDatabase(root / "db")
+            db.migrate()
+            url = "https://example.org/chart.png"
+            figure = f"![试验结果]({url})"
+            summary = f"**发现**\n\n### 证据\n- 原文数据\n\n{figure}"
+
+            def offline(url):
+                raise OSError("offline")
+
+            writer = ClippingWriter(db, root, image_fetcher=offline)
+            saved = writer.save(ClippingPayload(
+                "测试", "https://example.org/retry", figure, summary=summary, images=[ImageAsset(url)],
+            ))
+            self.assertEqual(saved.summary, summary)
+            path = Path(saved.absolute_path)
+            memo = f"memo: |-\n  {figure}\n"
+            path.write_text(path.read_text().replace("summary: |-", memo + "summary: |-").replace("原文数据", "手工补充"))
+            writer.image_fetcher = lambda url: (TINY_PNG_BYTES, "png")
+            repaired = writer.retry_missing_images(saved.article_id)
+            text = path.read_text()
+            self.assertIn(memo, text)
+            local = f"![[{repaired.saved_images[0]}]]"
+            expected = f"**发现**\n\n### 证据\n- 手工补充\n\n{local}\n*试验结果*"
+            self.assertEqual(parse_markdown_document(text).fields["summary"], expected)
+            self.assertIn(local, parse_markdown_document(text).body)
+            writer.retry_missing_images(saved.article_id)
+            with db.connect() as conn:
+                row = conn.execute("SELECT summary, summary_version FROM articles").fetchone()
+            self.assertEqual(tuple(row), (expected, 2))
+
     def test_save_article_with_images_and_chinese_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
