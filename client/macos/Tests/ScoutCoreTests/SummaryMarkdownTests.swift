@@ -2,6 +2,26 @@ import XCTest
 @testable import ScoutCore
 
 final class SummaryMarkdownTests: XCTestCase {
+    func testLongPlainSummaryBreaksAtSentencesWithoutChangingFactsOrMarkdown() {
+        let sentences = [
+            "报告分析了研究人员在试点中的科研消息，并收回了 251 份问卷。",
+            "其中，阅读学习和写作沟通占比较高，构思研究问题的人数也很多。",
+            "受访者估计在没有工具的情况下，完成相同质量的工作需要 1.9 倍时间。",
+            "报告强调自评只反映参与者的主观感受，不能直接证明这些工具提高了科研效率。"
+        ]
+        let plain = sentences.joined()
+        let blocks = MarkdownLoader.summaryBlocks(plain)
+        XCTAssertGreaterThan(blocks.count, 1)
+        let paragraphs = blocks.compactMap { block -> String? in
+            if case let .paragraph(_, text) = block { return text }
+            return nil
+        }
+        XCTAssertEqual(paragraphs.joined(), plain)
+        XCTAssertTrue(paragraphs.contains { $0.contains("1.9 倍") })
+        XCTAssertEqual(MarkdownLoader.summaryBlocks("**\(plain)**").count, 1)
+        XCTAssertEqual(MarkdownLoader.summaryBlocks("短讯。后续待定。").count, 1)
+    }
+
     func testParsesSavedSummaryAsMarkdownBlocks() {
         let summary = """
         ## 要点

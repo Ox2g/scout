@@ -153,8 +153,20 @@ public enum MarkdownLoader {
 
     public static func summaryBlocks(_ summary: String?) -> [MarkdownBlock] {
         guard let summary else { return [] }
-        return parseBlocks(body: summary) { target in
+        let blocks = parseBlocks(body: summary) { target in
             LocalImageResolution(rawTarget: target, resolvedURL: nil, errorMessage: nil)
+        }
+        // Give older, unformatted Chinese summaries breathing room without
+        // reinterpreting sentence starts as headings or numbered Markdown.
+        guard blocks.count == 1, case let .paragraph(_, text) = blocks[0],
+              text.count >= 100, !text.contains(where: { "*_`[]<>~".contains($0) }) else {
+            return blocks
+        }
+        let sentences = text.replacingOccurrences(
+            of: #"([。！？]+[”’」』]?)(?=[^。！？”’」』])"#, with: "$1\n", options: .regularExpression
+        )
+        return sentences.split(separator: "\n").enumerated().map { index, sentence in
+            .paragraph(id: "p-\(index + 1)", text: String(sentence))
         }
     }
 
