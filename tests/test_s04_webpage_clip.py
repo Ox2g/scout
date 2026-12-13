@@ -5,6 +5,7 @@ from pathlib import Path
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
 from core.extractor import generate_grounded_chinese_summary
+from core.frontmatter import parse_markdown_document
 from tests.fixtures.synthetic_vault import TINY_PNG_BYTES
 
 SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
@@ -49,6 +50,35 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_summary_reuses_only_selected_body_images_across_file_index_and_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = ScoutDatabase(root / "db")
+            db.migrate()
+            fetched = []
+
+            def fetch(url):
+                fetched.append(url)
+                return TINY_PNG_BYTES, "png"
+
+            clipper = ScoutClipper(db, root / "vault", image_fetcher=fetch)
+            image = "https://cdn.example.org/harness-flow.png"
+            lead = "**交接缺失**占失败的 68%。\n\n### 样本\n- 120 次评测"
+            for i, alt in enumerate((None, "", "图示交接步骤")):
+                with self.subTest(alt=alt):
+                    url = f"https://example.org/article/{i}"
+                    summary = lead if alt is None else f"{lead}\n\n![{alt}]({image})"
+                    result = clipper.clip_url(url, provided_html=SYNTHETIC_BLOG_HTML, provided_summary=summary)
+                    doc = parse_markdown_document(Path(result.absolute_path).read_text())
+                    embed = next(line for line in doc.body.splitlines() if line.startswith("![["))
+                    expected = lead if alt is None else f"{lead}\n\n{embed}"
+                    if alt:
+                        expected += f"\n*{alt}*"
+                    self.assertEqual(doc.fields["summary"], expected)
+                    self.assertEqual(result.summary, expected)
+                    self.assertEqual(clipper.clip_url(url).summary, expected)
+            self.assertEqual(fetched, [image] * 3)
+
     def test_fallback_groups_excerpts_without_changing_numbers_or_inventing_evidence(self) -> None:
         opening = "首轮试点中，研究人员主要使用工具阅读文献。"
         finding = "问卷发现平均耗时相差 1.9 倍。"

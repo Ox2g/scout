@@ -107,6 +107,7 @@ class SaveResult:
     missing_images: list[str] = field(default_factory=list)
     saved_images: list[str] = field(default_factory=list)
     recovered_from_journal: bool = False
+    summary: str | None = None
 
 
 class ClippingWriter:
@@ -218,6 +219,19 @@ class ClippingWriter:
         return saved_images, missing_images
 
     @staticmethod
+    def _rewrite_summary_images(summary: str, images: dict[str, str]) -> str:
+        """Localize standalone figures selected by the author, retaining each caption."""
+        def replace(match: re.Match[str]) -> str:
+            indent, caption, url = match.groups()
+            path = images.get(url)
+            if not path:
+                return match.group()
+            figure = f"{indent}![[{path}]]"
+            return f"{figure}\n{indent}*{caption}*" if caption else figure
+
+        return re.sub(r"^([ \t]*)!\[([^\]\n]*)\]\((.+)\)[ \t]*$", replace, summary, flags=re.MULTILINE)
+
+    @staticmethod
     def _rewrite_image_links(body: str, images: dict[str, str], *, append_missing: bool) -> str:
         for url, relative_path in images.items():
             embed = f"![[{relative_path}]]"
@@ -300,6 +314,7 @@ class ClippingWriter:
                         absolute_path=str(abs_path),
                         obsidian_uri=self._build_obsidian_uri(existing["relative_path"]),
                         is_duplicate=True,
+                        summary=existing["summary"],
                         missing_images=json.loads(existing["missing_images_json"] or "[]"),
                     )
 
@@ -446,6 +461,7 @@ class ClippingWriter:
             missing_images=missing_images,
             saved_images=saved_images,
             recovered_from_journal=recovered,
+            summary=summary_text,
         )
 
     def _prepare_and_write_file(
@@ -487,7 +503,7 @@ class ClippingWriter:
             "created": created_date,
             "description": payload.description or None,
             "tags": deduped_tags,
-            "summary": payload.summary.strip() if payload.summary else None,
+            "summary": self._rewrite_summary_images(payload.summary.strip(), downloaded) if payload.summary else None,
         }
         md_text = render_markdown_document(fields, rewritten_body)
 

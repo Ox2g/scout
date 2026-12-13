@@ -294,7 +294,7 @@ class ScoutClipper:
             source_url=extracted.source_url,
             source_type=extracted.source_type,
             title=extracted.title,
-            summary=summary,
+            summary=save_res.summary,
             tags=chosen_tags,
             relative_path=save_res.relative_path,
             absolute_path=save_res.absolute_path,
