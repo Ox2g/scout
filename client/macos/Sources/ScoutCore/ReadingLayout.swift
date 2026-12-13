@@ -17,6 +17,13 @@ public struct ReadingMeasure {
 public struct ReadingLayout {
     public let articleWidth: CGFloat
     public let summaryWidth: CGFloat?
+    public let sidebarInset: CGFloat = 20
+
+    public var summaryMeasure: ReadingMeasure {
+        let width = summaryWidth.map { $0 - 2 * sidebarInset }
+            ?? (articleWidth - 2 * ReadingMeasure(width: articleWidth).inset)
+        return ReadingMeasure(width: width)
+    }
 
     public init(width: CGFloat) {
         guard width >= 1120 else {

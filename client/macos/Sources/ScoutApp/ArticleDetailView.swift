@@ -17,6 +17,7 @@ struct TierBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 6, height: 6)
             Text(tier)
                 .font(.caption.weight(.semibold))
             if isManual {
@@ -28,7 +29,7 @@ struct TierBadge: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(color.opacity(0.15))
-        .foregroundStyle(color)
+        .foregroundStyle(.primary)
         .clipShape(Capsule())
     }
 }
@@ -50,7 +51,7 @@ struct ArticleDetailView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         headerSection
                         if layout.summaryWidth == nil {
-                            recommendationCard
+                            recommendationCard(layout.summaryMeasure)
                         }
                         Divider()
                         documentBodySection
@@ -64,8 +65,8 @@ struct ArticleDetailView: View {
 
                 if let width = layout.summaryWidth {
                     ScrollView {
-                        recommendationCard
-                            .padding(.horizontal, 20)
+                        recommendationCard(layout.summaryMeasure)
+                            .padding(.horizontal, layout.sidebarInset)
                             .padding(.vertical, measure.inset)
                     }
                     .frame(width: width)
@@ -85,7 +86,7 @@ struct ArticleDetailView: View {
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(article.title)
-                .font(.title2.bold())
+                .font(.title.bold())
                 .textSelection(.enabled)
 
             ArticleTagFlow(spacing: 10) {
@@ -98,19 +99,19 @@ struct ArticleDetailView: View {
                 if let published = article.publishedDate, !published.isEmpty {
                     Label("发布 \(published)", systemImage: "clock")
                 }
-                Label(article.sourceDomain, systemImage: "globe")
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            if let rawURL = vm.loadedDocument?.sourceURL ?? article.sourceURL,
-               let url = URL(string: rawURL) {
-                Link(destination: url) {
-                    Label(rawURL, systemImage: "arrow.up.right.square")
-                        .font(.caption)
-                        .lineLimit(1)
+                if let rawURL = vm.loadedDocument?.sourceURL ?? article.sourceURL,
+                   let url = URL(string: rawURL) {
+                    Link(destination: url) {
+                        Label(article.sourceDomain.isEmpty ? "打开原文" : article.sourceDomain,
+                              systemImage: "arrow.up.right.square")
+                    }
+                    .help(rawURL)
+                } else {
+                    Label(article.sourceDomain, systemImage: "globe")
                 }
             }
+            .font(.callout)
+            .foregroundStyle(.secondary)
 
             if !article.tags.isEmpty {
                 ArticleTagFlow(spacing: 6) {
@@ -127,10 +128,27 @@ struct ArticleDetailView: View {
         }
     }
 
-    private var recommendationCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func recommendationCard(_ measure: ReadingMeasure) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
+                Label("中文概要", systemImage: "text.alignleft")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
                 TierBadge(tier: article.recommendationTier, isManual: article.isManualOverride)
+            }
+            .padding(.horizontal, measure.inset)
+            .padding(.vertical, 14)
+            .background(Color.accentColor.opacity(0.045))
+            Divider()
+            SummaryContent(summary: vm.loadedDocument?.liveSummary ?? article.summary,
+                           article: article, vaultRoot: vm.vault.vaultRoot)
+                .font(.system(size: measure.fontSize))
+                .padding(measure.inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
+            HStack {
+                Text("阅读建议").font(.callout.bold())
                 Text("策略 v\(article.policyVersion)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -143,32 +161,22 @@ struct ArticleDetailView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
+            .padding(.top, 14)
+            .padding(.horizontal, measure.inset)
 
             if !article.recommendationRationale.isEmpty {
                 Text(article.recommendationRationale)
                     .font(.callout)
-                    .foregroundStyle(.primary)
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, measure.inset)
+                    .padding(.top, 8)
             }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("中文概要")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                SummaryContent(summary: vm.loadedDocument?.liveSummary ?? article.summary,
-                               article: article, vaultRoot: vm.vault.vaultRoot)
-                    .font(.system(size: 14))
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
         }
-        .padding(14)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-        )
+        .padding(.bottom, 16)
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.2)))
     }
 
     @ViewBuilder

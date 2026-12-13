@@ -2,6 +2,13 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    func testSummaryTypographyUsesCardWidthInsteadOfEntireWindow() {
+        XCTAssertEqual(ReadingLayout(width: 460).summaryMeasure.fontSize, 15)
+        XCTAssertEqual(ReadingLayout(width: 950).summaryMeasure.fontSize, 16)
+        XCTAssertEqual(ReadingLayout(width: 1120).summaryMeasure.fontSize, 14)
+        XCTAssertEqual(ReadingLayout(width: 1900).summaryMeasure.fontSize, 15)
+    }
+
     func testComparisonActionExplainsSelectionBeforeItIsEnabled() {
         XCTAssertEqual(ComparisonAction(count: 0).title, "概要对比")
         XCTAssertEqual(ComparisonAction(count: 1).title, "再选 1 篇对比")
