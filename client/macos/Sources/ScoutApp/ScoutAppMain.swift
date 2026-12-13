@@ -231,7 +231,7 @@ struct MainWindowView: View {
                     TierBadge(tier: article.recommendationTier, isManual: article.isManualOverride)
                 }
 
-                Text(article.displaySummary)
+                Text(verbatim: MarkdownLoader.summaryExcerpt(article.summary))
                     .font(.caption)
                     .foregroundStyle(article.displaySummary == "待总结" ? .orange : .primary)
                     .lineLimit(2)

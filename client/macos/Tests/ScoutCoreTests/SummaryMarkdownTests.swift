@@ -2,6 +2,18 @@ import XCTest
 @testable import ScoutCore
 
 final class SummaryMarkdownTests: XCTestCase {
+    func testRowExcerptShowsProseWithoutMarkdownSyntaxOrImagePaths() {
+        let summary = """
+        ### 调研
+        ![[Clippings/_resources/测试/样本.png]]
+        **参与者**主要用于[阅读](https://example.org)。
+        - 占比为 **28%**。
+        """
+        XCTAssertEqual(MarkdownLoader.summaryExcerpt(summary), "参与者主要用于阅读。 占比为 28%。")
+        XCTAssertEqual(MarkdownLoader.summaryExcerpt("![[a.png]]"), "图片概要")
+        XCTAssertEqual(MarkdownLoader.summaryExcerpt(nil), "待总结")
+    }
+
     func testLongPlainSummaryBreaksAtSentencesWithoutChangingFactsOrMarkdown() {
         let sentences = [
             "报告分析了研究人员在试点中的科研消息，并收回了 251 份问卷。",

@@ -151,6 +151,30 @@ public enum MarkdownLoader {
         return (fields, body)
     }
 
+    public static func summaryExcerpt(_ summary: String?) -> String {
+        let blocks = summaryBlocks(summary)
+        guard !blocks.isEmpty else { return "待总结" }
+        let prose = blocks.lazy.compactMap { block -> String? in
+            switch block {
+            case let .paragraph(_, text), let .blockquote(_, text), let .listItem(_, _, text): return text
+            default: return nil
+            }
+        }.prefix(2).joined(separator: " ")
+        let text: String
+        if !prose.isEmpty {
+            text = prose
+        } else {
+            switch blocks[0] {
+            case let .heading(_, _, title): text = title
+            case let .codeBlock(_, _, code): return code
+            default: return "图片概要"
+            }
+        }
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnly)
+        guard let formatted = try? AttributedString(markdown: text, options: options) else { return text }
+        return String(formatted.characters)
+    }
+
     public static func summaryBlocks(_ summary: String?) -> [MarkdownBlock] {
         guard let summary else { return [] }
         let blocks = parseBlocks(body: summary) { target in
