@@ -4,6 +4,7 @@ import SwiftUI
 struct ArticleSummaryHover: ViewModifier {
     let article: ArticleRecord
     let vaultRoot: URL
+    @ObservedObject var vm: AppViewModel
 
     @State private var isOverRow = false
     @State private var isOverPreview = false
@@ -17,6 +18,8 @@ struct ArticleSummaryHover: ViewModifier {
             .onHover { isOverRow = $0 }
             .contextMenu {
                 Button("预览概要") { showsPreview = true }
+                Divider()
+                ArticleActionsMenu(vm: vm, article: article)
             }
             .task(id: wantsPreview) {
                 let shouldShow = wantsPreview

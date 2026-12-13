@@ -11,7 +11,8 @@ final class ScoutCoreTests: XCTestCase {
         return dir
     }
 
-    private func seedDatabase(at dbURL: URL, vaultURL: URL, legacyFormatOnly: Bool = false) throws {
+    private func seedDatabase(at dbURL: URL, vaultURL: URL, legacyFormatOnly: Bool = false,
+                              extraPending: Int = 0) throws {
         // Initialize schema via Python core.db + synthetic fixtures so Swift tests validate real SQLite contract
         let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ScoutCoreTests
@@ -38,6 +39,8 @@ final class ScoutCoreTests: XCTestCase {
             db = ScoutDatabase(db_path)
             db.migrate()
             create_legacy_compatibility_vault(vault)
+            for n in range(int(sys.argv[4])):
+                (vault / "Clippings" / f"Extra-{n}.md").write_text("Local note")
             tag_svc = TagSyncService(db)
             ClippingScanner(db=db, vault_root=vault, tag_sync_hook=tag_svc.sync_from_frontmatter).scan()
             rec_svc = RecommendationService(db)
@@ -57,10 +60,51 @@ final class ScoutCoreTests: XCTestCase {
             vaultURL.path,
             dbURL.path,
             legacyFormatOnly ? "legacy" : "current",
+            String(extraPending),
         ]
         try proc.run()
         proc.waitUntilExit()
         XCTAssertEqual(proc.terminationStatus, 0, "Failed to seed SQLite test fixture")
+    }
+
+    @MainActor
+    func testArticleManagementConfirmationAndBatchScope() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault")
+        let db = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: db, vaultURL: vault, extraPending: 3)
+        let vm = AppViewModel(repoRoot: URL(fileURLWithPath: #filePath + "/../../../../..").standardizedFileURL,
+                              launchVault: VaultSelection(clippingsDirectory: vault.appendingPathComponent("Clippings"),
+                                                          databasePath: db.path),
+                              vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")),
+                              useSavedVault: false)
+        vm.selectScope(.needsAttention)
+        let group = vm.filteredArticles
+        XCTAssertEqual(group.count, 4)
+        vm.criteria.searchQuery = "Extra"
+        for mask in 0..<(1 << group.count) {
+            let selected = group.enumerated().filter { (mask & (1 << $0.offset)) != 0 }.map(\.element.id)
+            vm.multiSelectedIDs = Set(selected)
+            let visible = Set(vm.filteredArticles.map(\.id))
+            XCTAssertEqual(Set(vm.batchTargets.map(\.id)), mask == 0 ? visible : visible.intersection(selected))
+        }
+        vm.requestBatchIgnore()
+        let request = try XCTUnwrap(vm.confirmation)
+        XCTAssertEqual(request.action, .ignore)
+        XCTAssertEqual(request.targets.count, 3)
+        vm.confirmation = nil
+        XCTAssertEqual(vm.needsAttentionCount, 4)
+        let indexed = try XCTUnwrap(vm.allArticles.first { !$0.needsAttention })
+        vm.request(.delete, article: indexed)
+        let deletion = try XCTUnwrap(vm.confirmation)
+        XCTAssertEqual(deletion.targets, [indexed])
+        XCTAssertTrue(deletion.message.contains(indexed.relativePath))
+        XCTAssertTrue(deletion.message.contains("图片"))
+        vm.confirmation = nil
+        XCTAssertTrue(FileManager.default.fileExists(atPath: vault.appendingPathComponent(indexed.relativePath).path))
+        await vm.perform(request.action, on: request.targets)
+        XCTAssertEqual(vm.needsAttentionCount, 1)
     }
 
     @MainActor

@@ -15,8 +15,30 @@ enum ArticleAction: String {
     }
 }
 
+struct ArticleConfirmation: Identifiable {
+    let id = UUID()
+    let action: ArticleAction
+    let targets: [ArticleRecord]
+
+    var title: String {
+        action == .delete ? "删除《\(targets[0].title)》？" : "清除 \(targets.count) 篇待补提示？"
+    }
+
+    var message: String {
+        guard action == .delete else {
+            return "仅忽略这 \(targets.count) 篇的待补提示，保留收录和文件。可在「全部文章」中恢复提示。"
+        }
+        let article = targets[0]
+        if article.relativePath.hasPrefix("pending://") {
+            return "这次收录没有生成文件。将删除 Scout 中的重试记录，无法撤销。"
+        }
+        return "\(article.relativePath)\n\n将删除 Scout 记录，并把现有的 Markdown 和专属图片移到资料库 .trash。其他笔记引用的图片会保留。删除会同步到使用同一资料库的设备。"
+    }
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
+    @Published var confirmation: ArticleConfirmation?
     @Published private(set) var vault: VaultSelection
     @Published private(set) var isScanning = false
     @Published var showsVaultSettings = false
@@ -93,6 +115,21 @@ final class AppViewModel: ObservableObject {
 
     var batchTargets: [ArticleRecord] {
         filteredArticles.filter { $0.needsAttention && (multiSelectedIDs.isEmpty || multiSelectedIDs.contains($0.id)) }
+    }
+
+    func requestBatchIgnore() {
+        let targets = batchTargets
+        guard !isScanning, !targets.isEmpty else { return }
+        confirmation = ArticleConfirmation(action: .ignore, targets: targets)
+    }
+
+    func request(_ action: ArticleAction, article: ArticleRecord) {
+        guard !isScanning else { return }
+        if action == .delete {
+            confirmation = ArticleConfirmation(action: action, targets: [article])
+        } else {
+            Task { await perform(action, on: [article]) }
+        }
     }
 
     func perform(_ action: ArticleAction, on articles: [ArticleRecord]) async {

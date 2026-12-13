@@ -33,6 +33,28 @@ struct TierBadge: View {
     }
 }
 
+struct ArticleActionsMenu: View {
+    @ObservedObject var vm: AppViewModel
+    let article: ArticleRecord
+
+    var body: some View {
+        Group {
+            if article.needsAttention {
+                Button("忽略待补") { vm.request(.ignore, article: article) }
+            }
+            if article.canMarkOriginal {
+                Button("标记为本地原创") { vm.request(.original, article: article) }
+            }
+            if article.attentionChoice != nil {
+                Button("恢复待补提示") { vm.request(.restore, article: article) }
+            }
+            if article.status != "indexed" { Divider() }
+            Button("删除收录…", role: .destructive) { vm.request(.delete, article: article) }
+        }
+        .disabled(vm.isScanning)
+    }
+}
+
 struct ArticleDetailView: View {
     @ObservedObject var vm: AppViewModel
     let article: ArticleRecord
@@ -60,9 +82,20 @@ struct ArticleDetailView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(article.title)
-                .font(.title2.bold())
-                .textSelection(.enabled)
+            HStack(alignment: .top) {
+                Text(article.title)
+                    .font(.title2.bold())
+                    .textSelection(.enabled)
+                Spacer()
+                Menu("管理") { ArticleActionsMenu(vm: vm, article: article) }
+                    .fixedSize()
+                    .disabled(vm.isScanning)
+            }
+            if let status = article.attentionLabel {
+                Text(status)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(article.needsAttention ? Color.orange : Color.secondary)
+            }
 
             HStack(spacing: 12) {
                 if !article.authors.isEmpty {

@@ -35,6 +35,16 @@ struct MainWindowView: View {
             }
         }
         .sheet(isPresented: $vm.showsVaultSettings) { VaultSettingsView(vm: vm) }
+        .alert(item: $vm.confirmation) { request in
+            let confirm = { Task { await vm.perform(request.action, on: request.targets) } }
+            return Alert(
+                title: Text(request.title), message: Text(request.message),
+                primaryButton: request.action == .delete
+                    ? .destructive(Text("删除收录")) { _ = confirm() }
+                    : .default(Text("确认忽略")) { _ = confirm() },
+                secondaryButton: .cancel(Text("取消"))
+            )
+        }
         .sheet(isPresented: $vm.showsSkillInstallGuide) { SkillInstallGuideView(repoRoot: vm.repoRoot) }
         .frame(minWidth: 1080, minHeight: 680)
     }
@@ -142,6 +152,19 @@ struct MainWindowView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if vm.criteria.scope == .needsAttention && !vm.filteredArticles.isEmpty {
+                    let count = vm.batchTargets.count
+                    HStack {
+                        Text(vm.multiSelectedIDs.isEmpty ? "当前筛选" : "当前列表已勾选")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("批量清除待补 (\(count))…") { vm.requestBatchIgnore() }
+                            .controlSize(.small)
+                            .disabled(vm.isScanning || count == 0)
+                            .help("忽略待补提示，保留收录和文件")
+                    }
+                }
             }
             .padding(10)
 
@@ -220,7 +243,7 @@ struct MainWindowView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 2)
-            .help("勾选用于多篇概要对比")
+            .help("勾选用于对比概要或批量清除待补")
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .top) {
@@ -231,6 +254,11 @@ struct MainWindowView: View {
                     TierBadge(tier: article.recommendationTier, isManual: article.isManualOverride)
                 }
 
+                if let status = article.attentionLabel {
+                    Text(status)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(article.needsAttention ? Color.orange : Color.secondary)
+                }
                 Text(verbatim: MarkdownLoader.summaryExcerpt(article.summary))
                     .font(.caption)
                     .foregroundStyle(article.displaySummary == "待总结" ? .orange : .primary)
@@ -272,7 +300,7 @@ struct MainWindowView: View {
             }
         }
         .padding(.vertical, 4)
-        .modifier(ArticleSummaryHover(article: article, vaultRoot: vm.vault.vaultRoot))
+        .modifier(ArticleSummaryHover(article: article, vaultRoot: vm.vault.vaultRoot, vm: vm))
     }
 
     @ViewBuilder
