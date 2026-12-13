@@ -1,6 +1,6 @@
 # Skill 安装与使用
 
-**状态** `current` · 2026-12-12
+**状态** `current` · 2026-12-13
 
 ## 准备
 
@@ -26,6 +26,10 @@ done
 - **Codex**：在 Scout 项目开新对话，输入 `$` 搜索技能，或直接点名 `$scout-clip`。 [Codex 技能文档](https://developers.openai.com/codex/skills)
 - **Antigravity**：在 Scout 本机项目开新会话，在输入框搜索 `/scout-clip`。个人级技能目录为 `~/.gemini/config/skills`。 [Antigravity 技能文档](https://antigravity.google/docs/skills/)
 - **DeepSeek Harness**：选择 Scout 为本地工作区，重新打开会话，在技能列表中找 `scout-clip` 和 `scout-tags`。它也支持项目级 `.dsh/skills`。 [DeepSeek Harness 技能目录](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/skills.md#local-discovery-priority)
+
+## 已有安装的更新
+
+上述安装命令会跳过已有目录。更新前比较 `skills/scout-clip/SKILL.md` 和实际安装副本，保留本机定制，再同步新版并重开会话。WorkBuddy 需要重新打包导入。用一篇带图文章核对[图文概要](../specs/clippings.md#图文概要)，检查结论、依据和图注。重复链接会返回旧记录。
 
 ## WorkBuddy
 
