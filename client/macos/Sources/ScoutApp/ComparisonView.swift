@@ -60,6 +60,7 @@ private struct ComparisonCardView: View {
     }
 
     var body: some View {
+        let measure = ReadingMeasure(width: width)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 Text(card.article.title)
@@ -103,6 +104,7 @@ private struct ComparisonCardView: View {
                     summary.fixedSize(horizontal: false, vertical: true)
                     ScrollView { summary }
                 }
+                .font(.system(size: measure.fontSize))
             }
 
             if !card.article.recommendationRationale.isEmpty {
@@ -123,7 +125,7 @@ private struct ComparisonCardView: View {
                 }
             }
         }
-        .padding(16)
+        .padding(measure.inset)
         .frame(width: width, alignment: .topLeading)
         .background(Color(nsColor: .controlBackgroundColor))
         .overlay(

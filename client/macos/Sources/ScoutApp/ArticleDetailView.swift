@@ -44,6 +44,7 @@ struct ArticleDetailView: View {
     var body: some View {
         GeometryReader { proxy in
             let layout = ReadingLayout(width: proxy.size.width)
+            let measure = ReadingMeasure(width: layout.articleWidth)
             HStack(alignment: .top, spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -53,8 +54,9 @@ struct ArticleDetailView: View {
                         }
                         Divider()
                         documentBodySection
+                            .font(.system(size: measure.fontSize))
                     }
-                    .padding(24)
+                    .padding(measure.inset)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(width: layout.articleWidth)
@@ -62,7 +64,9 @@ struct ArticleDetailView: View {
 
                 if let width = layout.summaryWidth {
                     ScrollView {
-                        recommendationCard.padding(24)
+                        recommendationCard
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, measure.inset)
                     }
                     .frame(width: width)
                     .overlay(alignment: .leading) { Divider() }
@@ -152,6 +156,7 @@ struct ArticleDetailView: View {
                     .foregroundStyle(.secondary)
                 SummaryContent(summary: vm.loadedDocument?.liveSummary ?? article.summary,
                                article: article, vaultRoot: vm.vault.vaultRoot)
+                    .font(.system(size: 14))
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

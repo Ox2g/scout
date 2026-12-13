@@ -1,5 +1,18 @@
 import Foundation
 
+public struct ReadingMeasure {
+    public let fontSize: CGFloat
+    public let inset: CGFloat
+
+    public init(width: CGFloat) {
+        switch width {
+        case ..<420: (fontSize, inset) = (14, 16)
+        case ..<680: (fontSize, inset) = (15, 20)
+        default: (fontSize, inset) = (16, 28)
+        }
+    }
+}
+
 /// Widths include the horizontal insets of each scroll view.
 public struct ReadingLayout {
     public let articleWidth: CGFloat

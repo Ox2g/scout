@@ -2,6 +2,21 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    func testReadingMeasureIncreasesTypeSizeAndInsetsWithSpace() {
+        let compact = ReadingMeasure(width: 320)
+        let regular = ReadingMeasure(width: 460)
+        let wide = ReadingMeasure(width: 800)
+        XCTAssertLessThan(compact.inset, regular.inset)
+        XCTAssertLessThan(regular.inset, wide.inset)
+        XCTAssertLessThan(compact.fontSize, regular.fontSize)
+        XCTAssertLessThan(regular.fontSize, wide.fontSize)
+        for width in stride(from: CGFloat(320), through: 1040, by: 8) {
+            let measure = ReadingMeasure(width: width)
+            let characters = (width - 2 * measure.inset) / measure.fontSize
+            XCTAssertTrue((20...70).contains(characters))
+        }
+    }
+
     func testComparisonSharesWidthAfterAccountingForGuttersAndGaps() {
         XCTAssertEqual(ComparisonLayout(width: 960, count: 2).cardWidth, 452)
         XCTAssertEqual(ComparisonLayout(width: 1600, count: 3).cardWidth, 509)
