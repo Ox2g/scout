@@ -119,11 +119,12 @@ public enum FilterEngine {
 
 public enum ComparisonBuilder {
     public static func build(articles: [ArticleRecord]) -> [ComparisonCard] {
-        articles.map { article in
+        articles.enumerated().map { index, article in
             let trimmed = (article.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let missing = trimmed.isEmpty
             return ComparisonCard(
                 id: article.id,
+                position: index + 1,
                 article: article,
                 displaySummary: missing ? "待总结" : trimmed,
                 isSummaryMissing: missing

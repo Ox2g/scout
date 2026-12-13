@@ -91,6 +91,7 @@ public struct LoadedArticleDocument: Sendable {
 
 public struct ComparisonCard: Identifiable, Hashable, Sendable {
     public let id: String
+    public let position: Int
     public let article: ArticleRecord
     public let displaySummary: String
     public let isSummaryMissing: Bool
