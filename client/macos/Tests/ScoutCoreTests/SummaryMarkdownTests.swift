@@ -2,6 +2,31 @@ import XCTest
 @testable import ScoutCore
 
 final class SummaryMarkdownTests: XCTestCase {
+    func testSummaryImagesStayWithinTheCurrentArticlesResources() throws {
+        let fm = FileManager.default
+        let vault = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: vault) }
+        let folder = vault.appendingPathComponent("Clippings/_resources/样本 A")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let chart = folder.appendingPathComponent("chart.png")
+        try Data([1]).write(to: chart)
+        let other = vault.appendingPathComponent("other.png")
+        try Data([2]).write(to: other)
+        try fm.createSymbolicLink(at: folder.appendingPathComponent("linked.png"), withDestinationURL: other)
+        for target in ["chart.png", "Clippings/_resources/样本 A/chart.png", "linked.png",
+                       "Clippings/../other.png", "absent.png", "../../../other.png"] {
+            let blocks = MarkdownLoader.summaryBlocks(
+                "![[\(target)]]\n*图注*\n![缺图](https://example.org/image.png)",
+                vaultRoot: vault, articleRelativePath: "Clippings/样本 A.md"
+            )
+            guard case let .localImage(image) = blocks.first else { return XCTFail(target) }
+            let allowed = target == "chart.png" || target == "Clippings/_resources/样本 A/chart.png"
+            XCTAssertEqual(image.resolvedURL, allowed ? chart.resolvingSymlinksInPath() : nil, target)
+            XCTAssertEqual(blocks[1], .paragraph(id: "p-1", text: "*图注*"))
+            XCTAssertEqual(blocks[2], .remoteImage(id: "rimg-2", alt: "缺图", urlString: "https://example.org/image.png"))
+        }
+    }
+
     func testRowExcerptShowsProseWithoutMarkdownSyntaxOrImagePaths() {
         let summary = """
         ### 调研

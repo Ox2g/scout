@@ -175,10 +175,25 @@ public enum MarkdownLoader {
         return String(formatted.characters)
     }
 
-    public static func summaryBlocks(_ summary: String?) -> [MarkdownBlock] {
+    public static func summaryBlocks(
+        _ summary: String?, vaultRoot: URL? = nil, articleRelativePath: String? = nil
+    ) -> [MarkdownBlock] {
         guard let summary else { return [] }
         let blocks = parseBlocks(body: summary) { target in
-            LocalImageResolution(rawTarget: target, resolvedURL: nil, errorMessage: nil)
+            let placeholder = LocalImageResolution(rawTarget: target, resolvedURL: nil, errorMessage: nil)
+            guard let vaultRoot, let articleRelativePath else { return placeholder }
+            let path = articleRelativePath as NSString
+            let folder = (path.deletingLastPathComponent as NSString)
+                .appendingPathComponent("_resources/\((path.lastPathComponent as NSString).deletingPathExtension)")
+            let name = String(target.prefix { $0 != "|" }).trimmingCharacters(in: .whitespaces)
+            let file = (name as NSString).lastPathComponent
+            guard name == file || name == "\(folder)/\(file)",
+                  ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "heic"].contains((file as NSString).pathExtension.lowercased())
+            else { return placeholder }
+            let image = resolveObsidianEmbed(vaultRoot: vaultRoot, articleRelativePath: articleRelativePath, target: name)
+            let expected = vaultRoot.standardizedFileURL.resolvingSymlinksInPath().appendingPathComponent(folder)
+            guard image.resolvedURL?.deletingLastPathComponent().path == expected.path else { return placeholder }
+            return image
         }
         // Give older, unformatted Chinese summaries breathing room without
         // reinterpreting sentence starts as headings or numbered Markdown.
