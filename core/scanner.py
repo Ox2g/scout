@@ -76,6 +76,9 @@ class ClippingScanner:
                 )
             return report
 
+        return self._scan_files(clippings_dir, report, tid, t0)
+
+    def _scan_files(self, clippings_dir: Path, report: ScanReport, tid: str, t0: float) -> ScanReport:
         md_files = sorted(p for p in clippings_dir.iterdir() if p.is_file() and p.suffix.lower() == ".md")
         now = utc_now_iso()
 
