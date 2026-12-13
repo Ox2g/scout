@@ -142,7 +142,8 @@ final class AppViewModel: ObservableObject {
                                arguments: ["article", action.rawValue])
             let snapshots = articles.map { article -> [String: Any] in
                 ["id": article.id, "relative_path": article.relativePath,
-                 "status": article.status, "content_hash": article.contentHash as Any? ?? NSNull()]
+                 "status": article.status, "content_hash": article.contentHash as Any? ?? NSNull(),
+                 "attention_choice": article.attentionChoice as Any? ?? NSNull()]
             }
             let data = try JSONSerialization.data(withJSONObject: snapshots)
             let status = try await run(proc, input: data)

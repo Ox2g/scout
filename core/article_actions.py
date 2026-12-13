@@ -56,6 +56,14 @@ def _restore(source: Path, destination: Path) -> None:
         destination.rename(source)
 
 
+def _verify_article(path: Path, expected: str) -> None:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("文章不可用，请重新扫描")
+    digest = hashlib.sha256(path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+    if digest != expected:
+        raise ValueError("文章已修改，请重新扫描")
+
+
 def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> None:
     relative = row["relative_path"]
     if row["status"] == "pending_retry" and relative == f"pending://{row['id']}":
@@ -70,11 +78,7 @@ def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> None:
         if os.path.lexists(article):
             raise ValueError("文件已恢复，请重新扫描")
     else:
-        if not article.is_file() or article.is_symlink():
-            raise ValueError("文章不可用，请重新扫描")
-        digest = hashlib.sha256(article.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
-        if digest != row["content_hash"]:
-            raise ValueError("文章已修改，请重新扫描")
+        _verify_article(article, row["content_hash"])
         files.append(article)
     trash = vault / ".trash"
     if trash.is_symlink():
@@ -87,6 +91,10 @@ def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> None:
             raise ValueError("路径已变化")
         source.rename(destination)
         rollback.callback(_restore, source, destination)
+        if source == article:
+            _verify_article(destination, row["content_hash"])
+    if os.path.lexists(article):
+        raise ValueError("文章已重新出现，请重新扫描")
 
 
 def apply_action(db: ScoutDatabase, vault: Path, action: str, targets: list[dict]) -> None:
@@ -110,7 +118,7 @@ def _update(conn: sqlite3.Connection, vault: Path, action: str, targets: list[di
             raise ValueError("无效的文章")
         row = conn.execute("SELECT * FROM articles WHERE id = ?", (target["id"],)).fetchone()
         if row is None or any(k not in target or target[k] != row[k]
-                              for k in ("relative_path", "status", "content_hash")):
+                              for k in ("relative_path", "status", "content_hash", "attention_choice")):
             raise ValueError("文章已变化，请重新扫描")
         if action == "delete":
             _trash(vault, row, rollback)

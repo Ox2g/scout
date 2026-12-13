@@ -34,7 +34,8 @@ class ArticleActions(unittest.TestCase):
             return db.execute("SELECT * FROM articles ORDER BY relative_path").fetchall()
 
     def act(self, action, *rows):
-        data = [{k: row[k] for k in ("id", "relative_path", "status", "content_hash")} for row in rows]
+        keys = ("id", "relative_path", "status", "content_hash", "attention_choice")
+        data = [{k: row[k] for k in keys} for row in rows]
         args = ["--vault", str(self.vault), "--db", str(self.db.db_path),
                 "--log-dir", str(self.root / "logs"), "article", action]
         with patch("sys.stdin", io.StringIO(json.dumps(data))), redirect_stdout(io.StringIO()):
@@ -144,3 +145,43 @@ class ArticleActions(unittest.TestCase):
         self.assertEqual(self.file.read_text(), "正文")
         self.assertEqual(image.read_bytes(), b"image")
         self.assertEqual(len(self.rows()), 1)
+
+    def test_reject_changed_choice(self):
+        stale = self.rows()[0]
+        self.assertEqual(self.act("original", stale), 0)
+        self.assertNotEqual(self.act("ignore", stale), 0)
+
+    def test_last_moment_edit_rolls_back_delete(self):
+        self.assertEqual(self.act("original", *self.rows()), 0)
+        rename = Path.rename
+
+        def edit(path, target):
+            if path == self.file:
+                path.write_text("Obsidian 刚刚保存")
+            return rename(path, target)
+
+        with patch.object(Path, "rename", edit):
+            self.assertNotEqual(self.act("delete", *self.rows()), 0)
+        self.assertEqual(self.file.read_text(), "Obsidian 刚刚保存")
+        self.assertEqual(self.rows()[0]["attention_choice"], "original")
+
+    def test_refuses_symlinked_resource_folder_and_trash(self):
+        outside = self.root / "other"
+        outside.mkdir()
+        image = outside / "a.png"
+        image.write_bytes(b"image")
+        for link in (self.folder / "_resources", self.vault / ".trash"):
+            link.symlink_to(outside)
+            self.assertNotEqual(self.act("delete", *self.rows()), 0)
+            self.assertTrue(self.file.exists())
+            self.assertEqual(image.read_bytes(), b"image")
+            link.unlink()
+
+    def test_encoded_image_reference_is_shared(self):
+        assets = self.folder / "_resources" / self.file.stem
+        assets.mkdir(parents=True)
+        image = assets / "图 1.png"
+        image.write_bytes(b"image")
+        (self.vault / "elsewhere.md").write_text("![](Clippings/_resources/本地文章/%E5%9B%BE%201.png)")
+        self.assertEqual(self.act("delete", *self.rows()), 0)
+        self.assertTrue(image.exists())
