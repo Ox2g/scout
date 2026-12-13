@@ -42,17 +42,37 @@ struct ArticleDetailView: View {
     @State private var overrideReasonText: String = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                headerSection
-                recommendationCard
-                Divider()
-                documentBodySection
+        GeometryReader { proxy in
+            let layout = ReadingLayout(width: proxy.size.width)
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        headerSection
+                        if layout.summaryWidth == nil {
+                            recommendationCard
+                        }
+                        Divider()
+                        documentBodySection
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(width: layout.articleWidth)
+                .accessibilityIdentifier("article-reader")
+
+                if let width = layout.summaryWidth {
+                    ScrollView {
+                        recommendationCard.padding(24)
+                    }
+                    .frame(width: width)
+                    .overlay(alignment: .leading) { Divider() }
+                    .accessibilityLabel("概要与阅读建议")
+                    .accessibilityIdentifier("article-summary-sidebar")
+                }
             }
-            .padding(24)
-            .frame(maxWidth: 820, alignment: .leading)
+            .id(article.id)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .sheet(isPresented: $showingOverrideSheet) {
             overrideSheet
         }
@@ -64,7 +84,7 @@ struct ArticleDetailView: View {
                 .font(.title2.bold())
                 .textSelection(.enabled)
 
-            HStack(spacing: 12) {
+            ArticleTagFlow(spacing: 10) {
                 if !article.authors.isEmpty {
                     Label(article.authors.joined(separator: ", "), systemImage: "person")
                 }
@@ -89,7 +109,7 @@ struct ArticleDetailView: View {
             }
 
             if !article.tags.isEmpty {
-                HStack(spacing: 6) {
+                ArticleTagFlow(spacing: 6) {
                     ForEach(article.tags, id: \.self) { tag in
                         Text(tag)
                             .font(.caption2)
