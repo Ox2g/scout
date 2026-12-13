@@ -4,6 +4,7 @@ from pathlib import Path
 
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
+from core.extractor import generate_grounded_chinese_summary
 from tests.fixtures.synthetic_vault import TINY_PNG_BYTES
 
 SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
@@ -48,6 +49,17 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_fallback_groups_excerpts_without_changing_numbers_or_inventing_evidence(self) -> None:
+        opening = "首轮试点中，研究人员主要使用工具阅读文献。"
+        finding = "问卷发现平均耗时相差 1.9 倍。"
+        limit = "样本仅覆盖参与试点的研究人员。"
+        body = opening + finding + limit
+        self.assertEqual(
+            generate_grounded_chinese_summary("试点", body),
+            f"**原文摘录**\n\n{opening}\n\n- {finding}\n- {limit}",
+        )
+        self.assertEqual(generate_grounded_chinese_summary("试点", opening), f"**原文摘录**\n\n{opening}")
+
     def test_clip_ordinary_webpage_preserves_structure_code_links_images_and_grounded_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

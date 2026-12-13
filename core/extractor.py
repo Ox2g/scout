@@ -336,7 +336,7 @@ def generate_grounded_chinese_summary(
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if len(p.strip()) >= 12]
     sentences: list[str] = []
     for para in paragraphs:
-        parts = re.split(r"(?<=[。！？.!?])\s*", para)
+        parts = re.split(r"(?<=[。！？!?])\s*|(?<=\.)\s+", para)
         for part in parts:
             s = " ".join(part.split()).strip()
             if len(s) >= 10:
@@ -363,4 +363,10 @@ def generate_grounded_chinese_summary(
         if s not in selected:
             selected.append(s)
 
-    return "\n".join(selected[:max_sentences])
+    excerpts = selected[:max_sentences]
+    if not excerpts:
+        return ""
+    summary = f"**原文摘录**\n\n{excerpts[0]}"
+    if len(excerpts) > 1:
+        summary += "\n\n" + "\n".join(f"- {sentence}" for sentence in excerpts[1:])
+    return summary
