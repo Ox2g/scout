@@ -2,8 +2,43 @@ import Foundation
 import ScoutCore
 import SwiftUI
 
+enum ArticleAction: String {
+    case ignore, original, restore, delete
+
+    var title: String {
+        switch self {
+        case .ignore: return "忽略待补"
+        case .original: return "标记为本地原创"
+        case .restore: return "恢复待补提示"
+        case .delete: return "删除收录"
+        }
+    }
+}
+
+struct ArticleConfirmation: Identifiable {
+    let id = UUID()
+    let action: ArticleAction
+    let targets: [ArticleRecord]
+
+    var title: String {
+        action == .delete ? "删除《\(targets[0].title)》？" : "清除 \(targets.count) 篇待补提示？"
+    }
+
+    var message: String {
+        guard action == .delete else {
+            return "仅忽略这 \(targets.count) 篇的待补提示，保留收录和文件。可在「全部文章」中恢复提示。"
+        }
+        let article = targets[0]
+        if article.relativePath.hasPrefix("pending://") {
+            return "这次收录没有生成文件。将删除 Scout 中的重试记录，无法撤销。"
+        }
+        return "\(article.relativePath)\n\n将删除 Scout 记录，并把现有的 Markdown 和专属图片移到资料库 .trash。其他笔记引用的图片会保留。删除会同步到使用同一资料库的设备。"
+    }
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
+    @Published var confirmation: ArticleConfirmation?
     @Published private(set) var vault: VaultSelection
     @Published private(set) var isScanning = false
     @Published var showsVaultSettings = false
@@ -78,16 +113,67 @@ final class AppViewModel: ObservableObject {
         allArticles.filter(\.needsAttention).count
     }
 
+    var batchTargets: [ArticleRecord] {
+        filteredArticles.filter { $0.needsAttention && (multiSelectedIDs.isEmpty || multiSelectedIDs.contains($0.id)) }
+    }
+
+    func requestBatchIgnore() {
+        let targets = batchTargets
+        guard !isScanning, !targets.isEmpty else { return }
+        confirmation = ArticleConfirmation(action: .ignore, targets: targets)
+    }
+
+    func request(_ action: ArticleAction, article: ArticleRecord) {
+        guard !isScanning else { return }
+        if action == .delete {
+            confirmation = ArticleConfirmation(action: action, targets: [article])
+        } else {
+            Task { await perform(action, on: [article]) }
+        }
+    }
+
+    func perform(_ action: ArticleAction, on articles: [ArticleRecord]) async {
+        guard !isScanning, !articles.isEmpty else { return }
+        isScanning = true
+        statusBanner = nil
+        defer { isScanning = false }
+        do {
+            let proc = command(vault, useSelectedClippings: usesSelectedClippings,
+                               arguments: ["article", action.rawValue])
+            let snapshots = articles.map { article -> [String: Any] in
+                ["id": article.id, "relative_path": article.relativePath,
+                 "status": article.status, "content_hash": article.contentHash as Any? ?? NSNull(),
+                 "attention_choice": article.attentionChoice as Any? ?? NSNull()]
+            }
+            let data = try JSONSerialization.data(withJSONObject: snapshots)
+            let status = try await run(proc, input: data)
+            guard status == 0 else {
+                errorMessage = "\(action.title)失败，请检查文件、资料库权限并重新扫描。"
+                return
+            }
+            multiSelectedIDs.subtract(articles.map(\.id))
+            if multiSelectedIDs.count < 2 { isComparing = false }
+            reload()
+            if errorMessage == nil {
+                statusBanner = action == .delete ? "已删除收录，可在资料库 .trash 中找回移走的文件。"
+                    : "\(action.title) · \(articles.count) 篇"
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func reload() {
         errorMessage = nil
         do {
             let index = try IndexContents(vault)
             installIndex(index)
-            if let currentId = selectedArticleID, let art = allArticles.first(where: { $0.id == currentId }) {
+            if let currentId = selectedArticleID, let art = filteredArticles.first(where: { $0.id == currentId }) {
                 self.loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: art)
             } else if let first = filteredArticles.first {
                 selectArticle(first)
             } else {
+                self.selectedArticleID = nil
                 self.loadedDocument = nil
             }
         } catch {
@@ -133,6 +219,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func toggleMultiSelect(_ articleID: String) {
+        guard !allArticles.contains(where: { $0.id == articleID && $0.isPendingRetry }) else { return }
         if multiSelectedIDs.contains(articleID) {
             multiSelectedIDs.remove(articleID)
             if !ComparisonAction(count: multiSelectedIDs.count).isEnabled {
@@ -172,18 +259,18 @@ final class AppViewModel: ObservableObject {
     func rescanVault() {
         guard !isScanning else { return }
         isScanning = true
+        statusBanner = "正在扫描并补齐分类、概要和阅读建议…"
         Task {
             defer { isScanning = false }
             do {
                 if usesSelectedClippings {
                     _ = try vaultSettings.selection(for: vault.clippingsDirectory.path, current: vault)
                 }
-                try await scan(vault, useSelectedClippings: usesSelectedClippings)
+                let result = try await scan(vault, useSelectedClippings: usesSelectedClippings)
                 reload()
-                if errorMessage == nil {
-                    statusBanner = "资料库重新扫描完成，已同步最新路径、概要与手工标签。"
-                }
+                statusBanner = errorMessage == nil ? "扫描完成，\(result)" : nil
             } catch {
+                statusBanner = nil
                 errorMessage = error.localizedDescription
             }
         }
@@ -202,7 +289,7 @@ final class AppViewModel: ObservableObject {
         do {
             let selected = try vaultSettings.selection(for: path, current: vault)
             let target = selected.clippingsDirectory == launchVault.clippingsDirectory ? launchVault : selected
-            try await scan(target, useSelectedClippings: true)
+            let result = try await scan(target, useSelectedClippings: true)
             _ = try vaultSettings.selection(for: target.clippingsDirectory.path, current: target)
             let index = try IndexContents(target)
             try vaultSettings.save(target)
@@ -218,7 +305,7 @@ final class AppViewModel: ObservableObject {
             loadedDocument = nil
             errorMessage = nil
             installIndex(index)
-            statusBanner = "已切换资料库并索引 \(index.articles.count) 篇文章。"
+            statusBanner = "已切换资料库，共 \(index.articles.count) 篇，\(result)"
             return true
         } catch {
             vaultSettingsError = error.localizedDescription
@@ -226,12 +313,32 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    private func scan(_ target: VaultSelection, useSelectedClippings: Bool) async throws {
+    private struct ScanCounts: Decodable {
+        let completed: Int
+        let errors: Int
+    }
+
+    private func scan(_ target: VaultSelection, useSelectedClippings: Bool) async throws -> String {
+        let proc = command(target, useSelectedClippings: useSelectedClippings, arguments: ["scan", "--counts-only"])
+        let output = Pipe()
+        proc.standardOutput = output
+        let status = try await run(proc)
+        guard status == 0 else {
+            throw ScanError.failed(status)
+        }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let counts = try JSONDecoder().decode(ScanCounts.self, from: data)
+        let warning = counts.errors == 0 ? "。" : "。有 \(counts.errors) 项异常，请检查文件内容与读写权限。"
+        return "补齐 \(counts.completed) 篇\(warning)"
+    }
+
+    private func command(_ target: VaultSelection, useSelectedClippings: Bool, arguments command: [String]) -> Process {
         let proc = Process()
         let environment = ProcessInfo.processInfo.environment
         var arguments: [String] = []
         let configuredPython = environment["SCOUT_PYTHON"]
             ?? (Bundle.main.object(forInfoDictionaryKey: "ScoutPythonExecutable") as? String)
+            ?? Self.versionedPython(in: environment["PATH"] ?? "")
         if let python = configuredPython, !python.isEmpty {
             proc.executableURL = URL(fileURLWithPath: python)
         } else {
@@ -252,18 +359,36 @@ final class AppViewModel: ObservableObject {
                 .deletingLastPathComponent().appendingPathComponent("logs/app")
             arguments += ["--clippings-subdir", target.clippingsDirectory.lastPathComponent, "--log-dir", logDirectory.path]
         }
-        arguments.append("scan")
-        proc.arguments = arguments
-        let status = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
+        proc.arguments = arguments + command
+        return proc
+    }
+
+    private static func versionedPython(in path: String) -> String? {
+        for directory in path.split(separator: ":") where directory.hasPrefix("/") {
+            for minor in (11...15).reversed() {
+                let candidate = "\(directory)/python3.\(minor)"
+                if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
+            }
+        }
+        return nil
+    }
+
+    private func run(_ proc: Process, input: Data? = nil) async throws -> Int32 {
+        let pipe = input.map { _ in Pipe() }
+        if let pipe { proc.standardInput = pipe }
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
             proc.terminationHandler = { process in continuation.resume(returning: process.terminationStatus) }
             do {
                 try proc.run()
+                if let pipe, let input {
+                    DispatchQueue.global().async {
+                        defer { try? pipe.fileHandleForWriting.close() }
+                        try? pipe.fileHandleForWriting.write(contentsOf: input)
+                    }
+                }
             } catch {
                 continuation.resume(throwing: error)
             }
-        }
-        guard status == 0 else {
-            throw ScanError.failed(status)
         }
     }
 

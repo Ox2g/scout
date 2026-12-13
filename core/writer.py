@@ -30,6 +30,18 @@ from core.frontmatter import (
 )
 from core.logging_utils import ScoutLogger, utc_now_iso
 
+
+@contextmanager
+def vault_write_lock(clippings_dir: Path) -> Iterator[None]:
+    # All URLs share one Markdown/resource namespace, including across processes.
+    clippings_dir.mkdir(parents=True, exist_ok=True)
+    fd = os.open(clippings_dir, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
 _IMAGE_EXT_FROM_MIME = {
     "image/png": "png",
     "image/jpeg": "jpg",
@@ -134,18 +146,6 @@ class ClippingWriter:
         vault_name = quote(self.vault_root.name)
         file_param = quote(relative_path)
         return f"obsidian://open?vault={vault_name}&file={file_param}"
-
-    @contextmanager
-    def _vault_write_lock(self) -> Iterator[None]:
-        # All URLs share one Markdown/resource namespace, including across processes.
-        clippings_dir = self.vault_root / self.clippings_subdir
-        clippings_dir.mkdir(parents=True, exist_ok=True)
-        fd = os.open(clippings_dir, os.O_RDONLY)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(fd)
 
     def _choose_relative_path(self, title: str, norm_url: str) -> tuple[str, str]:
         base_stem = sanitize_filename_stem(title)
@@ -268,7 +268,7 @@ class ClippingWriter:
         )
 
         try:
-            with self._vault_write_lock():
+            with vault_write_lock(self.vault_root / self.clippings_subdir):
                 result = self._save_locked(payload, norm_url, _simulate_crash_before_db_commit=_simulate_crash_before_db_commit)
         except Exception as exc:
             if self.logger:
@@ -543,7 +543,7 @@ class ClippingWriter:
         return md_text, fields, created_date, deduped_tags, saved_images, missing_images
 
     def retry_missing_images(self, article_id: str) -> SaveResult:
-        with self._vault_write_lock():
+        with vault_write_lock(self.vault_root / self.clippings_subdir):
             return self._retry_missing_images_locked(article_id)
 
     def _retry_missing_images_locked(self, article_id: str) -> SaveResult:

@@ -34,6 +34,28 @@ struct TierBadge: View {
     }
 }
 
+struct ArticleActionsMenu: View {
+    @ObservedObject var vm: AppViewModel
+    let article: ArticleRecord
+
+    var body: some View {
+        Group {
+            if article.needsAttention {
+                Button("忽略待补") { vm.request(.ignore, article: article) }
+            }
+            if article.canMarkOriginal {
+                Button("标记为本地原创") { vm.request(.original, article: article) }
+            }
+            if !article.isPendingRetry && article.attentionChoice != nil {
+                Button("恢复待补提示") { vm.request(.restore, article: article) }
+            }
+            if !article.isPendingRetry && article.status != "indexed" { Divider() }
+            Button("删除收录…", role: .destructive) { vm.request(.delete, article: article) }
+        }
+        .disabled(vm.isScanning)
+    }
+}
+
 struct ArticleDetailView: View {
     @ObservedObject var vm: AppViewModel
     let article: ArticleRecord
@@ -44,13 +66,13 @@ struct ArticleDetailView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = ReadingLayout(width: proxy.size.width)
+            let layout = ReadingLayout(width: article.isPendingRetry ? min(proxy.size.width, 760) : proxy.size.width)
             let measure = ReadingMeasure(width: layout.articleWidth)
             HStack(alignment: .top, spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         headerSection
-                        if layout.summaryWidth == nil {
+                        if !article.isPendingRetry && layout.summaryWidth == nil {
                             recommendationCard(layout.summaryMeasure)
                         }
                         Divider()
@@ -85,9 +107,20 @@ struct ArticleDetailView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(article.title)
-                .font(.title.bold())
-                .textSelection(.enabled)
+            HStack(alignment: .top) {
+                Text(article.title)
+                    .font(.title.bold())
+                    .textSelection(.enabled)
+                Spacer()
+                Menu("管理") { ArticleActionsMenu(vm: vm, article: article) }
+                    .fixedSize()
+                    .disabled(vm.isScanning)
+            }
+            if let status = article.attentionLabel {
+                Text(status)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(article.needsAttention ? Color.orange : Color.secondary)
+            }
 
             ArticleTagFlow(spacing: 10) {
                 if !article.authors.isEmpty {
@@ -183,7 +216,15 @@ struct ArticleDetailView: View {
     @ViewBuilder
     private var documentBodySection: some View {
         if let doc = vm.loadedDocument {
-            if !doc.fileReadable {
+            if article.isPendingRetry {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("待重试", systemImage: "arrow.clockwise.circle").font(.headline)
+                    Text(article.retryReason ?? "尚未取得正文")
+                    Text("请在浏览器中确认原文可以打开后，将链接重新交给 Agent 收录。成功后会自动补齐分类、概要和阅读建议。")
+                        .foregroundStyle(.secondary)
+                }
+                .textSelection(.enabled)
+            } else if !doc.fileReadable {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("本地文件暂不可读", systemImage: "icloud.slash")
                         .font(.headline)

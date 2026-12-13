@@ -48,7 +48,7 @@ class TestAcceptanceEnvironmentSetup(unittest.TestCase):
             # 4 legacy + 4 today + 1 pending_retry = 9
             self.assertEqual(total, 9)
             self.assertEqual(pending, 1)
-            self.assertTrue({"精读", "略读", "仅需了解", "待总结"}.issubset(tiers))
+            self.assertEqual(tiers, {"精读", "略读", "仅需了解"})
 
     def test_unmarked_nonempty_directory_survives_default_and_explicit_reset(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

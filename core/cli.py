@@ -8,6 +8,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from core.article_actions import apply_action
 from core.clipper import ScoutClipper
 from core.config import load_config
 from core.db import ScoutDatabase
@@ -31,7 +32,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("migrate", help="Run SQLite migrations and seed defaults")
-    sub.add_parser("scan", help="Scan Clippings/ directory and sync manual Markdown tags")
+    scan = sub.add_parser("scan", help="Sync Clippings and fill missing tags, summaries and recommendations")
+    scan.add_argument("--counts-only", action="store_true", help="Return compact scan counts for the desktop app")
+    article = sub.add_parser("article", help="Manage articles using selection snapshots on stdin (JSON)")
+    article.add_argument("action", choices=["ignore", "restore", "original", "delete"])
 
     clip_p = sub.add_parser("clip", help="Clip a URL or captured HTML into Obsidian and SQLite")
     clip_p.add_argument("url", help="Article source URL")
@@ -102,6 +106,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "db": str(cfg.db_path)}, ensure_ascii=False))
         return 0
 
+    if args.command == "article":
+        try:
+            apply_action(db, cfg.vault_root, args.action, json.load(sys.stdin))
+        except (ValueError, OSError) as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        return 0
+
     if args.command == "scan":
         tag_svc = TagSyncService(db)
         scanner = ClippingScanner(
@@ -112,7 +124,10 @@ def main(argv: list[str] | None = None) -> int:
             tag_sync_hook=tag_svc.sync_from_frontmatter,
         )
         report = scanner.scan(trace_id=args.trace_id)
-        print(json.dumps(asdict(report), ensure_ascii=False))
+        if args.counts_only:
+            print(json.dumps({"completed": report.completed_count, "errors": len(report.errors)}))
+        else:
+            print(json.dumps(asdict(report), ensure_ascii=False))
         return 0
 
     if args.command == "clip":

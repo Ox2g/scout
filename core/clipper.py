@@ -17,6 +17,7 @@ from core.extractor import (
 )
 from core.frontmatter import detect_source_type, normalize_url
 from core.logging_utils import ScoutLogger
+from core.recommender import RecommendationService
 from core.sources import default_source_extractors
 from core.tags_sync import TagSyncService
 from core.writer import ClippingPayload, ClippingWriter, ImageAsset
@@ -84,7 +85,7 @@ class ScoutClipper:
             logger=logger,
             tag_assign_hook=self.tag_service.assign_article_tags,
         )
-        self.recommender = recommender
+        self.recommender = recommender or RecommendationService(db, logger=logger)
         merged_extractors = default_source_extractors()
         if source_extractors:
             merged_extractors.update(source_extractors)
@@ -236,15 +237,14 @@ class ScoutClipper:
             )
         )
 
-        if provided_tags is not None:
-            chosen_tags = list(provided_tags)
-        else:
+        chosen_tags = [tag for tag in (provided_tags or []) if tag.strip().lstrip("#").lower() not in ("", "clippings")]
+        if not chosen_tags:
             cls = self.tag_service.classify_article(
                 title=extracted.title,
                 summary=summary,
                 body=extracted.body_markdown,
             )
-            chosen_tags = cls.tags
+            chosen_tags = cls.tags or ["其他"]
 
         save_res = self.writer.save(
             ClippingPayload(

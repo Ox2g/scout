@@ -37,6 +37,7 @@ public enum SidebarScope: Equatable, Sendable {
     case all
     case uncategorized
     case needsAttention
+    case pendingRetry
 }
 
 public struct ArticleFilterCriteria: Equatable, Sendable {
@@ -78,6 +79,8 @@ public enum FilterEngine {
                 if !article.isUncategorized { return false }
             case .needsAttention:
                 if !article.needsAttention { return false }
+            case .pendingRetry:
+                if !article.isPendingRetry { return false }
             }
 
             // 2. Date range / specific day filter (by created_date)
@@ -119,7 +122,7 @@ public enum FilterEngine {
 
 public enum ComparisonBuilder {
     public static func build(articles: [ArticleRecord]) -> [ComparisonCard] {
-        articles.enumerated().map { index, article in
+        articles.filter { !$0.isPendingRetry }.enumerated().map { index, article in
             let trimmed = (article.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let missing = trimmed.isEmpty
             return ComparisonCard(

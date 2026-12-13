@@ -29,11 +29,21 @@ struct MainWindowView: View {
                 } label: {
                     Label("重新扫描", systemImage: "arrow.clockwise")
                 }
-                .help("重新扫描本地 Obsidian 剪藏与手工标签")
+                .help("同步手工标签，向 Obsidian 补写缺失的分类和概要，并生成阅读建议")
                 .disabled(vm.isScanning)
             }
         }
         .sheet(isPresented: $vm.showsVaultSettings) { VaultSettingsView(vm: vm) }
+        .alert(item: $vm.confirmation) { request in
+            let confirm = { Task { await vm.perform(request.action, on: request.targets) } }
+            return Alert(
+                title: Text(request.title), message: Text(request.message),
+                primaryButton: request.action == .delete
+                    ? .destructive(Text("删除收录")) { _ = confirm() }
+                    : .default(Text("确认忽略")) { _ = confirm() },
+                secondaryButton: .cancel(Text("取消"))
+            )
+        }
         .sheet(isPresented: $vm.showsSkillInstallGuide) { SkillInstallGuideView(repoRoot: vm.repoRoot) }
         .frame(minWidth: 1080, minHeight: 680)
     }
@@ -45,6 +55,7 @@ struct MainWindowView: View {
                 scopeRow(title: "全部文章", icon: "tray.full", count: vm.allArticles.count, scope: .all)
                 scopeRow(title: "待分类", icon: "tag.slash", count: vm.uncategorizedCount, scope: .uncategorized)
                 scopeRow(title: "待补资料", icon: "exclamationmark.circle", count: vm.needsAttentionCount, scope: .needsAttention)
+                scopeRow(title: "待重试", icon: "arrow.clockwise.circle", count: vm.allArticles.filter(\.isPendingRetry).count, scope: .pendingRetry)
             }
 
             Section("收藏日期") {
@@ -141,6 +152,19 @@ struct MainWindowView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if vm.criteria.scope == .needsAttention && !vm.filteredArticles.isEmpty {
+                    let count = vm.batchTargets.count
+                    HStack {
+                        Text(vm.multiSelectedIDs.isEmpty ? "当前筛选" : "当前列表已勾选")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("批量清除待补 (\(count))…") { vm.requestBatchIgnore() }
+                            .controlSize(.small)
+                            .disabled(vm.isScanning || count == 0)
+                            .help("忽略待补提示，保留收录和文件")
+                    }
+                }
             }
             .padding(10)
 
@@ -219,7 +243,8 @@ struct MainWindowView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 2)
-            .help("勾选用于多篇概要对比")
+            .disabled(article.isPendingRetry)
+            .help(article.isPendingRetry ? "取得正文后可参与对比" : "勾选用于对比概要或批量清除待补")
             .accessibilityLabel("参与概要对比，\(article.title)")
             .accessibilityValue(isChecked ? "已勾选" : "未勾选")
 
@@ -232,7 +257,12 @@ struct MainWindowView: View {
                     TierBadge(tier: article.recommendationTier, isManual: article.isManualOverride)
                 }
 
-                Text(verbatim: MarkdownLoader.summaryExcerpt(article.summary))
+                if let status = article.attentionLabel {
+                    Text(status)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(article.needsAttention ? Color.orange : Color.secondary)
+                }
+                Text(verbatim: article.isPendingRetry ? article.displaySummary : MarkdownLoader.summaryExcerpt(article.summary))
                     .font(.caption)
                     .foregroundStyle(article.displaySummary == "待总结" ? .orange : .primary)
                     .lineLimit(2)
@@ -273,7 +303,7 @@ struct MainWindowView: View {
             }
         }
         .padding(.vertical, 4)
-        .modifier(ArticleSummaryHover(article: article, vaultRoot: vm.vault.vaultRoot))
+        .modifier(ArticleSummaryHover(article: article, vaultRoot: vm.vault.vaultRoot, vm: vm))
     }
 
     @ViewBuilder
