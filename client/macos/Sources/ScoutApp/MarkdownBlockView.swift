@@ -9,6 +9,9 @@ struct MarkdownBlockView: View {
     @ViewBuilder
     var body: some View {
         switch block {
+        case .divider:
+            Divider()
+
         case let .heading(_, level, text):
             markdownText(text)
                 .font(level == 1 ? .title2.bold() : (level == 2 ? .title3.bold() : .headline))

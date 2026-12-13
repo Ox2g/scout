@@ -114,7 +114,7 @@ public enum MarkdownLoader {
         }
         var endIdx: Int?
         for i in 1..<lines.count {
-            if lines[i].trimmingCharacters(in: .whitespaces) == "---" {
+            if lines[i].hasPrefix("---"), lines[i].trimmingCharacters(in: .whitespaces) == "---" {
                 endIdx = i
                 break
             }
@@ -237,6 +237,12 @@ public enum MarkdownLoader {
                 continue
             }
 
+            if trimmed == "---" {
+                blocks.append(.divider(id: nextId("hr")))
+                idx += 1
+                continue
+            }
+
             // Fenced code block
             if trimmed.hasPrefix("```") {
                 let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
@@ -315,7 +321,7 @@ public enum MarkdownLoader {
             idx += 1
             while idx < lines.count {
                 let nxt = lines[idx].trimmingCharacters(in: .whitespaces)
-                if nxt.isEmpty || nxt.hasPrefix("#") || nxt.hasPrefix("```") || nxt.hasPrefix(">") ||
+                if nxt.isEmpty || nxt == "---" || nxt.hasPrefix("#") || nxt.hasPrefix("```") || nxt.hasPrefix(">") ||
                     nxt.hasPrefix("![[") || nxt.hasPrefix("- ") || nxt.hasPrefix("* ") ||
                     nxt.hasPrefix("1. ") || matchRemoteImage(nxt) != nil {
                     break

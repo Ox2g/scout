@@ -117,6 +117,21 @@ final class ScoutCoreTests: XCTestCase {
         XCTAssertEqual(FilterEngine.apply(articles: [article], criteria: criteria).map(\.id), [article.id])
     }
 
+    func testMarkdownRuleInsideSummaryDoesNotLeakIntoBody() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault")
+        let db = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: db, vaultURL: vault)
+        let article = try XCTUnwrap(SQLiteStore(dbPath: db.path).fetchArticles().first)
+        let text = "---\nsummary: |-\n  **结论**\n  ---\n  - 证据\n---\n正文"
+        try text.write(to: vault.appendingPathComponent(article.relativePath), atomically: true, encoding: .utf8)
+        let doc = MarkdownLoader.loadArticle(vaultRoot: vault, article: article)
+        XCTAssertEqual(doc.liveSummary, "**结论**\n---\n- 证据")
+        XCTAssertEqual(doc.blocks, [.paragraph(id: "p-1", text: "正文")])
+        XCTAssertEqual(MarkdownLoader.summaryBlocks(doc.liveSummary).count, 3)
+    }
+
     func testS10MarkdownPreviewImageResolutionAndOfflineFallback() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

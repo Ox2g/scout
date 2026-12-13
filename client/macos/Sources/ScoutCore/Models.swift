@@ -56,6 +56,7 @@ public struct LocalImageResolution: Hashable, Sendable {
 }
 
 public enum MarkdownBlock: Identifiable, Hashable, Sendable {
+    case divider(id: String)
     case heading(id: String, level: Int, text: String)
     case paragraph(id: String, text: String)
     case blockquote(id: String, text: String)
@@ -66,6 +67,7 @@ public enum MarkdownBlock: Identifiable, Hashable, Sendable {
 
     public var id: String {
         switch self {
+        case let .divider(id): return id
         case let .heading(id, _, _): return id
         case let .paragraph(id, _): return id
         case let .blockquote(id, _): return id
