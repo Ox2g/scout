@@ -29,7 +29,7 @@ struct MainWindowView: View {
                 } label: {
                     Label("重新扫描", systemImage: "arrow.clockwise")
                 }
-                .help("重新扫描本地 Obsidian 剪藏与手工标签")
+                .help("同步手工标签，向 Obsidian 补写缺失的分类和概要，并生成阅读建议")
                 .disabled(vm.isScanning)
             }
         }

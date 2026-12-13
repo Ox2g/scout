@@ -42,10 +42,10 @@ def _write_missing(path: Path, expected: str, updates: dict) -> tuple[dict, str]
 
 
 def fill_missing(conn: sqlite3.Connection, tags: TagSyncService, article_id: str, path: Path,
-                 parsed: ParsedMarkdown, now: str) -> bool:
-    """Return whether a recommendation is needed after the index transaction commits."""
+                 parsed: ParsedMarkdown, now: str) -> tuple[bool, bool]:
+    """Return whether Markdown changed and whether to recommend after commit."""
     if not parsed.frontmatter_valid or not parsed.body.strip():
-        return False
+        return False, False
     row = conn.execute("SELECT * FROM articles WHERE id=?", (article_id,)).fetchone()
     updates = {}
     summary = row["summary"]
@@ -76,6 +76,7 @@ def fill_missing(conn: sqlite3.Connection, tags: TagSyncService, article_id: str
         "SELECT tier, is_manual_override, summary_version FROM recommendations WHERE article_id=? AND is_current=1",
         (article_id,),
     ).fetchone()
-    return current is None or (not current["is_manual_override"] and (
+    recommend = current is None or (not current["is_manual_override"] and (
         bool(updates) or current["tier"] == "待总结" or current["summary_version"] != row["summary_version"]
     ))
+    return bool(updates), recommend

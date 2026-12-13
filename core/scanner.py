@@ -27,6 +27,7 @@ from core.writer import vault_write_lock
 @dataclass
 class ScanReport:
     indexed_count: int = 0
+    completed_count: int = 0
     created_count: int = 0
     updated_count: int = 0
     moved_count: int = 0
@@ -295,7 +296,10 @@ class ClippingScanner:
                     self.tag_sync_hook(conn, article_id, [str(t) for t in tag_list], now)
 
                 try:
-                    if fill_missing(conn, self.tags, article_id, md_path, parsed, now):
+                    changed, recommend = fill_missing(conn, self.tags, article_id, md_path, parsed, now)
+                    if changed or recommend:
+                        report.completed_count += 1
+                    if recommend:
                         recommendations.append(article_id)
                 except (OSError, ValueError) as exc:
                     conn.execute("ROLLBACK TO scan_article")

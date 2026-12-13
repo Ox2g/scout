@@ -159,6 +159,35 @@ final class ScoutCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testDesktopRescanReportsPartialSuccessAndSkipsCompletedNotes() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = dir.appendingPathComponent("vault")
+        let folder = vault.appendingPathComponent("Clippings")
+        let db = dir.appendingPathComponent("scout.sqlite3")
+        try seedDatabase(at: db, vaultURL: vault)
+        let root = URL(fileURLWithPath: #filePath + "/../../../../..").standardizedFileURL
+        let vm = AppViewModel(repoRoot: root, launchVault: VaultSelection(
+            clippingsDirectory: folder, databasePath: db.path),
+            vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
+        try "这是新放入资料库的历史笔记。".write(to: folder.appendingPathComponent("历史.md"), atomically: true, encoding: .utf8)
+        try Data([0xff]).write(to: folder.appendingPathComponent("异常.md"))
+        for count in [1, 0] {
+            vm.rescanVault()
+            for _ in 0..<300 where vm.isScanning { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertFalse(vm.isScanning)
+            XCTAssertNil(vm.errorMessage)
+            XCTAssertTrue(vm.statusBanner?.contains("补齐 \(count) 篇") == true)
+            XCTAssertTrue(vm.statusBanner?.contains("1 项异常") == true)
+            let historical = try XCTUnwrap(vm.allArticles.first { $0.title == "历史" })
+            XCTAssertTrue(historical.needsAttention)
+            XCTAssertFalse(historical.tags.isEmpty)
+            XCTAssertTrue(historical.displaySummary.contains("历史笔记"))
+            XCTAssertFalse(historical.recommendationRationale.isEmpty)
+        }
+    }
+
+    @MainActor
     func testRetryQueueIsSeparateEvenAfterPreviousIgnore() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

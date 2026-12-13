@@ -259,18 +259,18 @@ final class AppViewModel: ObservableObject {
     func rescanVault() {
         guard !isScanning else { return }
         isScanning = true
+        statusBanner = "正在扫描并补齐分类、概要和阅读建议…"
         Task {
             defer { isScanning = false }
             do {
                 if usesSelectedClippings {
                     _ = try vaultSettings.selection(for: vault.clippingsDirectory.path, current: vault)
                 }
-                try await scan(vault, useSelectedClippings: usesSelectedClippings)
+                let result = try await scan(vault, useSelectedClippings: usesSelectedClippings)
                 reload()
-                if errorMessage == nil {
-                    statusBanner = "重新扫描完成，已检查并补齐分类、概要和阅读建议。"
-                }
+                statusBanner = errorMessage == nil ? "扫描完成，\(result)" : nil
             } catch {
+                statusBanner = nil
                 errorMessage = error.localizedDescription
             }
         }
@@ -289,7 +289,7 @@ final class AppViewModel: ObservableObject {
         do {
             let selected = try vaultSettings.selection(for: path, current: vault)
             let target = selected.clippingsDirectory == launchVault.clippingsDirectory ? launchVault : selected
-            try await scan(target, useSelectedClippings: true)
+            let result = try await scan(target, useSelectedClippings: true)
             _ = try vaultSettings.selection(for: target.clippingsDirectory.path, current: target)
             let index = try IndexContents(target)
             try vaultSettings.save(target)
@@ -305,7 +305,7 @@ final class AppViewModel: ObservableObject {
             loadedDocument = nil
             errorMessage = nil
             installIndex(index)
-            statusBanner = "已切换资料库并索引 \(index.articles.count) 篇文章。"
+            statusBanner = "已切换资料库，共 \(index.articles.count) 篇，\(result)"
             return true
         } catch {
             vaultSettingsError = error.localizedDescription
@@ -313,12 +313,23 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    private func scan(_ target: VaultSelection, useSelectedClippings: Bool) async throws {
-        let proc = command(target, useSelectedClippings: useSelectedClippings, arguments: ["scan"])
+    private struct ScanCounts: Decodable {
+        let completed: Int
+        let errors: Int
+    }
+
+    private func scan(_ target: VaultSelection, useSelectedClippings: Bool) async throws -> String {
+        let proc = command(target, useSelectedClippings: useSelectedClippings, arguments: ["scan", "--counts-only"])
+        let output = Pipe()
+        proc.standardOutput = output
         let status = try await run(proc)
         guard status == 0 else {
             throw ScanError.failed(status)
         }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let counts = try JSONDecoder().decode(ScanCounts.self, from: data)
+        let warning = counts.errors == 0 ? "。" : "。有 \(counts.errors) 项异常，请检查文件内容与读写权限。"
+        return "补齐 \(counts.completed) 篇\(warning)"
     }
 
     private func command(_ target: VaultSelection, useSelectedClippings: Bool, arguments command: [String]) -> Process {

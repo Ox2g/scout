@@ -32,7 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("migrate", help="Run SQLite migrations and seed defaults")
-    sub.add_parser("scan", help="Scan Clippings/ directory and sync manual Markdown tags")
+    scan = sub.add_parser("scan", help="Sync Clippings and fill missing tags, summaries and recommendations")
+    scan.add_argument("--counts-only", action="store_true", help="Return compact scan counts for the desktop app")
     article = sub.add_parser("article", help="Manage articles using selection snapshots on stdin (JSON)")
     article.add_argument("action", choices=["ignore", "restore", "original", "delete"])
 
@@ -123,7 +124,10 @@ def main(argv: list[str] | None = None) -> int:
             tag_sync_hook=tag_svc.sync_from_frontmatter,
         )
         report = scanner.scan(trace_id=args.trace_id)
-        print(json.dumps(asdict(report), ensure_ascii=False))
+        if args.counts_only:
+            print(json.dumps({"completed": report.completed_count, "errors": len(report.errors)}))
+        else:
+            print(json.dumps(asdict(report), ensure_ascii=False))
         return 0
 
     if args.command == "clip":
