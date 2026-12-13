@@ -577,7 +577,7 @@ class ClippingWriter:
         if latest is None:
             raise ValueError("clipping file changed source during image download")
         lines = latest.splitlines(keepends=True)
-        delimiter = next(i for i, line in enumerate(lines[1:], 1) if line.strip() == "---")
+        delimiter = next(i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---")
         prefix = "".join(lines[: delimiter + 1])
         body = "".join(lines[delimiter + 1 :])
         # Restrict edits to the literal summary block written by Scout. A memo

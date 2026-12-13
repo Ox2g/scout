@@ -18,7 +18,7 @@ class TestS02ClippingWriter(unittest.TestCase):
             db.migrate()
             url = "https://example.org/chart.png"
             figure = f"![试验结果]({url})"
-            summary = f"**发现**\n\n### 证据\n- 原文数据\n\n{figure}"
+            summary = f"**发现**\n\n---\n\n### 证据\n- 原文数据\n\n{figure}"
 
             def offline(url):
                 raise OSError("offline")
@@ -36,7 +36,7 @@ class TestS02ClippingWriter(unittest.TestCase):
             text = path.read_text()
             self.assertIn(memo, text)
             local = f"![[{repaired.saved_images[0]}]]"
-            expected = f"**发现**\n\n### 证据\n- 手工补充\n\n{local}\n*试验结果*"
+            expected = f"**发现**\n\n---\n\n### 证据\n- 手工补充\n\n{local}\n*试验结果*"
             self.assertEqual(parse_markdown_document(text).fields["summary"], expected)
             self.assertIn(local, parse_markdown_document(text).body)
             writer.retry_missing_images(saved.article_id)

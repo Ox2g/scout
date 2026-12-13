@@ -144,7 +144,7 @@ def parse_markdown_document(text: str) -> ParsedMarkdown:
 
     end_idx = None
     for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
+        if lines[i].rstrip() == "---":
             end_idx = i
             break
 
