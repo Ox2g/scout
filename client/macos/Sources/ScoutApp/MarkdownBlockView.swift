@@ -4,7 +4,7 @@ import SwiftUI
 
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
-    var loadsImages = true
+    var isSummary = false
 
     @ViewBuilder
     var body: some View {
@@ -56,18 +56,20 @@ struct MarkdownBlockView: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(bullet)
                     .foregroundStyle(.secondary)
-                markdownText(text).textSelection(.enabled)
+                markdownText(text)
+                    .lineSpacing(isSummary ? 3 : 0)
+                    .textSelection(.enabled)
             }
 
         case let .localImage(res):
-            if !loadsImages {
-                imageReference((res.rawTarget as NSString).lastPathComponent)
-            } else if let url = res.resolvedURL, let nsImage = NSImage(contentsOf: url) {
+            if let url = res.resolvedURL, let nsImage = NSImage(contentsOf: url) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxHeight: 420)
+                    .frame(maxHeight: isSummary ? 220 : 420)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else if isSummary {
+                imageReference("本地图片暂不可用")
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "photo.badge.exclamationmark")
@@ -82,8 +84,8 @@ struct MarkdownBlockView: View {
             }
 
         case let .remoteImage(_, alt, urlString):
-            if !loadsImages {
-                imageReference(alt)
+            if isSummary {
+                imageReference(alt.isEmpty ? "图片尚未保存到本地" : alt)
             } else if let url = URL(string: urlString) {
                 AsyncImage(url: url) { phase in
                     switch phase {

@@ -31,7 +31,7 @@ struct ComparisonView: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 16) {
                     ForEach(vm.comparisonCards) { card in
-                        ComparisonCardView(card: card) {
+                        ComparisonCardView(card: card, vaultRoot: vm.vault.vaultRoot) {
                             vm.jumpFromComparison(to: card.article)
                         }
                     }
@@ -45,6 +45,7 @@ struct ComparisonView: View {
 
 private struct ComparisonCardView: View {
     let card: ComparisonCard
+    let vaultRoot: URL
     let onOpenDetail: () -> Void
 
     private var previewTags: [String] {
@@ -91,10 +92,7 @@ private struct ComparisonCardView: View {
                     .foregroundStyle(.orange)
             } else {
                 ScrollView {
-                    Text(card.displaySummary)
-                        .font(.body)
-                        .lineSpacing(4)
-                        .textSelection(.enabled)
+                    SummaryContent(summary: card.displaySummary, article: card.article, vaultRoot: vaultRoot)
                 }
                 .frame(maxHeight: 280)
             }

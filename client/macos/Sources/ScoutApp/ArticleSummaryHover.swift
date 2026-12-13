@@ -2,7 +2,8 @@ import ScoutCore
 import SwiftUI
 
 struct ArticleSummaryHover: ViewModifier {
-    let summary: String?
+    let article: ArticleRecord
+    let vaultRoot: URL
 
     @State private var isOverRow = false
     @State private var isOverPreview = false
@@ -30,7 +31,7 @@ struct ArticleSummaryHover: ViewModifier {
                 showsPreview = shouldShow
             }
             .popover(isPresented: $showsPreview, arrowEdge: .trailing) {
-                SummaryPreview(summary: summary)
+                SummaryPreview(article: article, vaultRoot: vaultRoot)
                     .onHover { isOverPreview = $0 }
                     .onDisappear { isOverPreview = false }
             }
@@ -43,30 +44,44 @@ struct ArticleSummaryHover: ViewModifier {
 }
 
 private struct SummaryPreview: View {
-    let summary: String?
+    let article: ArticleRecord
+    let vaultRoot: URL
 
     var body: some View {
-        let blocks = MarkdownLoader.summaryBlocks(summary)
+        let content = SummaryContent(summary: article.summary, article: article, vaultRoot: vaultRoot)
         VStack(alignment: .leading, spacing: 8) {
             Text("概要预览")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            if blocks.isEmpty {
-                Text("待总结")
-                    .foregroundStyle(.secondary)
-            } else {
-                ViewThatFits(in: .vertical) {
-                    markdown(blocks).fixedSize(horizontal: false, vertical: true)
-                    ScrollView {
-                        markdown(blocks)
-                    }
-                }
-                .frame(maxHeight: 340, alignment: .topLeading)
+            ViewThatFits(in: .vertical) {
+                content.fixedSize(horizontal: false, vertical: true)
+                ScrollView { content }
             }
+            .frame(maxHeight: 400, alignment: .topLeading)
         }
         .padding(14)
-        .frame(width: 400, alignment: .leading)
+        .frame(width: 420, alignment: .leading)
         .accessibilityIdentifier("article-summary-preview")
+    }
+}
+
+struct SummaryContent: View {
+    private let blocks: [MarkdownBlock]
+
+    init(summary: String?, article: ArticleRecord, vaultRoot: URL) {
+        blocks = MarkdownLoader.summaryBlocks(summary, vaultRoot: vaultRoot, articleRelativePath: article.relativePath)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if blocks.isEmpty {
+                Text("待总结").foregroundStyle(.secondary)
+            }
+            ForEach(blocks.indices, id: \.self) { index in
+                MarkdownBlockView(block: blocks[index], isSummary: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
             switch url.scheme?.lowercased() {
             case "http", "https": return .systemAction
@@ -75,12 +90,4 @@ private struct SummaryPreview: View {
         })
     }
 
-    private func markdown(_ blocks: [MarkdownBlock]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(blocks) { block in
-                MarkdownBlockView(block: block, loadsImages: false)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 }

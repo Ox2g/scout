@@ -130,9 +130,8 @@ struct ArticleDetailView: View {
                 Text("中文概要")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text(vm.loadedDocument?.liveSummary ?? article.displaySummary)
-                    .font(.body)
-                    .textSelection(.enabled)
+                SummaryContent(summary: vm.loadedDocument?.liveSummary ?? article.summary,
+                               article: article, vaultRoot: vm.vault.vaultRoot)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
