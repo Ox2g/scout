@@ -343,23 +343,19 @@ def main(argv: list[str] | None = None) -> int:
     else:
         since_ts = dt.datetime.now(tz=dt.timezone.utc).timestamp() - args.since_minutes * 60
 
-    links = collect(args.profiles_root, since_ts, args.profile)
-
     labels = [*(args.tab_titles or [])]
     if args.tab_titles_file:
         labels.extend(_read_labels(args.tab_titles_file))
-    if labels:
-        links, unmatched, dropped = filter_by_tab_labels(links, labels)
-        if dropped:
-            print(f"已排除 {len(dropped)} 篇不在标签栏的文章。", file=sys.stderr)
-        if unmatched:
-            print(
-                "标签栏中这些标题没有对应的缓存记录（可能更早打开、未重新加载）："
-                + "、".join(unmatched),
-                file=sys.stderr,
-            )
-    else:
-        print("未提供 --tab-titles：结果可能包含已经关闭的标签页。", file=sys.stderr)
+    if not any(_normalize_label(label) for label in labels):
+        print("请提供有效的标签标题，未读取缓存。", file=sys.stderr)
+        return 2
+
+    links = collect(args.profiles_root, since_ts, args.profile)
+    links, unmatched, dropped = filter_by_tab_labels(links, labels)
+    if dropped:
+        print(f"已排除 {len(dropped)} 篇不在标签栏的文章。", file=sys.stderr)
+    if unmatched:
+        print("标签栏中这些标题没有对应的缓存记录：" + "、".join(unmatched), file=sys.stderr)
 
     if args.limit and args.limit > 0:
         links = links[: args.limit]

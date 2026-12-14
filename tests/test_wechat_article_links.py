@@ -1,6 +1,7 @@
 """Tests for the WeChat built-in browser link extractor (scripts/ops/wechat_article_links.py)."""
 
 import gzip
+import io
 import json
 import os
 import sqlite3
@@ -8,6 +9,7 @@ import struct
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from itertools import permutations
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from scripts.ops.wechat_article_links import (
     discover_profiles,
     filter_by_tab_labels,
     format_markdown,
+    main,
 )
 
 LONG_A = (
@@ -110,6 +113,16 @@ class TestCollect(unittest.TestCase):
         _touch(cache / "real_0", SHORT_C.encode(), 2, b'"' + LONG_B.encode() + b'"')
         (cache / "broken_0").write_bytes(b"invalid " + LONG_A.encode())
         self.assertEqual([link.canonical_url for link in collect(self.root, 0)], [SHORT_C])
+
+    def test_cli_requires_usable_labels_before_scanning(self) -> None:
+        profile = _profile(self.root)
+        _touch(profile / "Cache" / "Cache_Data" / "real_0", SHORT_C.encode(), 1)
+        labels = self.root / "labels"
+        labels.write_text("\n  \n", encoding="utf-8")
+        for args in ([], ["--tab-titles-file", str(labels)], ["--tab-titles", "…"]):
+            with self.subTest(args=args), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["--profiles-root", str(self.root), *args]), 2)
+                self.assertEqual(out.getvalue(), "")
 
     def test_only_recent_entries_are_used_and_duplicates_merge(self) -> None:
         profile = _profile(self.root)
