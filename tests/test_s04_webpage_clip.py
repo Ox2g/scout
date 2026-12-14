@@ -1,7 +1,12 @@
+import io
+import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
+from core.cli import main
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
 from core.extractor import generate_grounded_chinese_summary
@@ -50,6 +55,61 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_check_url_distinguishes_empty_index_from_lookup_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / "empty index.sqlite3"
+            args = ["--vault", str(root / "vault"), "--db", str(db_path), "check-url"]
+            url = "https://example.org/story"
+            for content, link, code, status in (
+                (b"", url, 0, "not_found"),
+                (b"broken index", url, 2, "error"),
+                (b"", "invalid", 2, "error"),
+            ):
+                with self.subTest(content=content, link=link):
+                    db_path.write_bytes(content)
+                    with redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(main([*args, link]), code)
+                    self.assertEqual(json.loads(output.getvalue())["status"], status)
+                    self.assertEqual(db_path.read_bytes(), content)
+
+    def test_check_url_before_capture(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            url = "https://blog.example.org/agent-harness"
+
+            def check(link: str) -> dict:
+                args = ["--vault", str(vault), "--db", str(db.db_path), "check-url", link]
+                output = io.StringIO()
+                with (
+                    redirect_stdout(output),
+                    patch("core.clipper.default_html_fetcher") as fetch,
+                    patch("core.clipper.generate_grounded_chinese_summary") as summarize,
+                ):
+                    self.assertEqual(main(args), 0)
+                    fetch.assert_not_called()
+                    summarize.assert_not_called()
+                return json.loads(output.getvalue())
+
+            self.assertEqual(check(url), {"status": "not_found"})
+            self.assertFalse(db.db_path.exists())
+            self.assertFalse(vault.exists())
+            db.migrate()
+            clipper = ScoutClipper(db, vault, image_fetcher=lambda url: (TINY_PNG_BYTES, "png"))
+            clipper.writer.record_pending_retry(url, "retry")
+            self.assertEqual(check(url), {"status": "not_found"})
+            saved = clipper.clip_url(url, provided_html=SYNTHETIC_BLOG_HTML)
+            self.assertEqual(saved.status, "clipped")
+            article = Path(saved.absolute_path)
+            original = article.read_bytes()
+            self.assertEqual(check(url + "?utm_medium=chat"), {"status": "duplicate", "message": "已收录"})
+            self.assertEqual(check(url + "?id=2"), {"status": "not_found"})
+            self.assertEqual(article.read_bytes(), original)
+            article.unlink()
+            self.assertEqual(check(url), {"status": "not_found"})
+
     def test_fallback_omits_an_isolated_author_handle_but_keeps_mentions(self) -> None:
         sentence = "团队与 @scout_architect 在评测后发布了实验数据。"
         summary = generate_grounded_chinese_summary("测试", "@scout_architect\n\n" + sentence)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import sqlite3
 import time
 import urllib.request
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -55,6 +57,31 @@ class ClipResult:
     recommendation_tier: str | None = None
     recommendation_rationale: str | None = None
     trace_id: str = ""
+
+
+def _indexed_article(conn: sqlite3.Connection, vault_root: Path, norm_url: str) -> sqlite3.Row | None:
+    existing = conn.execute(
+        "SELECT * FROM articles WHERE normalized_url = ? AND status = 'indexed'",
+        (norm_url,),
+    ).fetchone()
+    if existing is not None and (vault_root / existing["relative_path"]).exists():
+        return existing
+    return None
+
+
+def is_clipped(db_path: Path, vault_root: Path, url: str) -> bool:
+    """Check the local index without initializing a database or starting a clip."""
+    norm_url = normalize_url(url)
+    if not norm_url:
+        raise ValueError("Invalid article URL")
+    try:
+        if db_path.stat().st_size == 0:
+            return False
+    except FileNotFoundError:
+        return False
+    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        return _indexed_article(conn, vault_root, norm_url) is not None
 
 
 class ScoutClipper:
@@ -127,11 +154,8 @@ class ScoutClipper:
 
         # Fast path: duplicate URL already clipped and present on disk
         with self.db.connect() as conn:
-            existing = conn.execute(
-                "SELECT * FROM articles WHERE normalized_url = ? AND status = 'indexed'",
-                (norm_url,),
-            ).fetchone()
-            if existing is not None and (self.vault_root / existing["relative_path"]).exists():
+            existing = _indexed_article(conn, self.vault_root, norm_url)
+            if existing is not None:
                 existing_tags = [
                     r["name"]
                     for r in conn.execute(

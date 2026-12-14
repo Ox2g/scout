@@ -41,7 +41,11 @@ class TestS07HostAdapters(unittest.TestCase):
             skill = repo / "skills" / "scout-clip" / "SKILL.md"
             skill.parent.mkdir(parents=True)
             skill.touch()
-            with patch("core.host_adapters.shutil.which", return_value=None), patch.object(Path, "home", return_value=home):
+            with (
+                patch("core.host_adapters.shutil.which", return_value=None),
+                patch.object(Path, "home", return_value=home),
+                patch.object(Path, "expanduser", lambda path: home / path.relative_to("~")),
+            ):
                 for host in ("workbuddy", "deepseek-harness"):
                     cap = probe_host_capability(host, repo)
                     self.assertIsNotNone(cap.app_path)

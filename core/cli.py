@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from dataclasses import asdict
 from pathlib import Path
 
 from core.article_actions import apply_action
-from core.clipper import ScoutClipper
+from core.clipper import ScoutClipper, is_clipped
 from core.config import load_config
 from core.db import ScoutDatabase
 from core.logging_utils import ScoutLogger
@@ -36,6 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--counts-only", action="store_true", help="Return compact scan counts for the desktop app")
     article = sub.add_parser("article", help="Manage articles using selection snapshots on stdin (JSON)")
     article.add_argument("action", choices=["ignore", "restore", "original", "delete"])
+
+    check = sub.add_parser("check-url", help="Check the local index before opening a URL")
+    check.add_argument("url", help="Article source URL")
 
     clip_p = sub.add_parser("clip", help="Clip a URL or captured HTML into Obsidian and SQLite")
     clip_p.add_argument("url", help="Article source URL")
@@ -98,6 +102,16 @@ def main(argv: list[str] | None = None) -> int:
         args.config, vault_root=args.vault, db_path=args.db, log_dir=args.log_dir,
         clippings_subdir=args.clippings_subdir,
     )
+    if args.command == "check-url":
+        try:
+            duplicate = is_clipped(cfg.db_path, cfg.vault_root, args.url)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
+            return 2
+        result = {"status": "duplicate", "message": "已收录"} if duplicate else {"status": "not_found"}
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+
     logger = ScoutLogger(log_dir=cfg.log_dir)
     db = ScoutDatabase(cfg.db_path)
     db.migrate()
