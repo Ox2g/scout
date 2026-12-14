@@ -6,6 +6,7 @@ import datetime as dt
 import sqlite3
 import time
 import urllib.request
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -66,6 +67,18 @@ def _indexed_article(conn: sqlite3.Connection, vault_root: Path, norm_url: str) 
     if existing is not None and (vault_root / existing["relative_path"]).exists():
         return existing
     return None
+
+
+def is_clipped(db_path: Path, vault_root: Path, url: str) -> bool:
+    """Check the local index without initializing a database or starting a clip."""
+    norm_url = normalize_url(url)
+    if not norm_url:
+        raise ValueError("Invalid article URL")
+    if not db_path.exists():
+        return False
+    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        return _indexed_article(conn, vault_root, norm_url) is not None
 
 
 class ScoutClipper:
