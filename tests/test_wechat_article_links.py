@@ -124,6 +124,30 @@ class TestCollect(unittest.TestCase):
                 self.assertEqual(main(["--profiles-root", str(self.root), *args]), 2)
                 self.assertEqual(out.getvalue(), "")
 
+    def test_reports_separate_tab_evidence_from_actionable_urls(self) -> None:
+        profile = _profile(self.root)
+        cache = profile / "Cache" / "Cache_Data"
+        _touch(cache / "one_0", LONG_A.encode(), 1)
+        _touch(cache / "two_0", LONG_B.encode(), 3)
+        _share_db(profile, [(SHORT_C, LONG_A, "作者", {"title":"基于甲"}),
+                            (LONG_B, LONG_B, "作者", {"title":"基于乙"})])
+        args = ["--profiles-root", str(self.root)]
+        for name in ["基于…", "基于甲", "缺失…", "基于甲"]:
+            args.extend(["--tab-titles", name])
+        def run(fmt):
+            with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()):
+                self.assertEqual(main([*args, "--format", fmt]), 0)
+                return output.getvalue()
+        self.assertEqual([x["url"] for x in json.loads(run("json"))], [canonical_url(LONG_A)])
+        md = run("md")
+        for value in ("歧义", "未匹配", "重复 #2", "基于乙", SHORT_C):
+            self.assertIn(value, md)
+        report = json.loads(run("report"))
+        self.assertEqual(report["confirmed"], json.loads(run("json")))
+        self.assertEqual([r["status"] for r in report["tabs"]], ["ambiguous", "confirmed", "missing", "confirmed"])
+        self.assertEqual(report["tabs"][3]["duplicate_of"], 2)
+        self.assertEqual(len(report["tabs"][0]["candidates"]), 2)
+
     def test_only_recent_entries_are_used_and_duplicates_merge(self) -> None:
         profile = _profile(self.root)
         cache = profile / "Cache" / "Cache_Data"

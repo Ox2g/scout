@@ -312,19 +312,45 @@ def _iso(stamp: float) -> str:
     return _local(stamp).isoformat(timespec="seconds")
 
 
+def _cell(text: str) -> str:
+    return " ".join(text.splitlines()).replace("|", "\\|")
+
+
 def format_markdown(links: list[ArticleLink]) -> str:
     if not links:
-        return "未发现标签栏中仍打开的公众号文章。"
+        return "无可自动处理的文章。"
     lines = [
-        "| # | 公众号 | 标题 | 文章链接 | 最近加载 |",
-        "| --- | --- | --- | --- | --- |",
+        "| # | 公众号 | 标题 | 文章链接 | 查重短链 | 最近加载 |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for position, link in enumerate(links, start=1):
-        account = link.account.replace("|", "\\|") or "未知公众号"
-        title = link.title.replace("|", "\\|") or "（无标题，需打开页面确认）"
+        account = _cell(link.account) or "未知公众号"
+        title = _cell(link.title)
         moment = _local(link.last_seen).strftime("%H:%M:%S")
-        lines.append(f"| {position} | {account} | {title} | {link.canonical_url} | {moment} |")
+        lines.append(f"| {position} | {account} | {title} | {link.canonical_url} | {link.short_url} | {moment} |")
     return "\n".join(lines)
+
+
+def _tab_markdown(report: TabReport) -> str:
+    lines = ["| 标签 | 可见标题 | 状态 | 匹配标题或待核对候选 |", "| --- | --- | --- | --- |"]
+    for i, tab in enumerate(report.tabs, 1):
+        status = {"confirmed": "唯一匹配", "ambiguous": "歧义", "missing": "未匹配"}[tab.status]
+        if tab.duplicate_of:
+            status = f"重复 #{tab.duplicate_of}"
+        names = " / ".join(f"{_cell(link.account)} · {_cell(link.title)}" for link in tab.candidates)
+        lines.append(f"| {i} | {_cell(tab.label)} | {status} | {names} |")
+    return "\n".join(lines)
+
+
+def _article_json(link: ArticleLink) -> dict[str, str]:
+    return {
+        "account": link.account,
+        "title": link.title,
+        "url": link.canonical_url,
+        "short_url": link.short_url,
+        "first_seen": _iso(link.first_seen),
+        "last_seen": _iso(link.last_seen),
+    }
 
 
 def _read_labels(path: Path) -> list[str]:
@@ -343,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", help="Profile directory name; default scans every multitab profile")
     parser.add_argument("--since-minutes", type=float, default=30.0)
     parser.add_argument("--since", help="ISO 8601 lower bound; overrides --since-minutes")
-    parser.add_argument("--format", choices=("json", "md"), default="json")
+    parser.add_argument("--format", choices=("json", "md", "report"), default="json")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument(
         "--tab-titles",
@@ -388,19 +414,22 @@ def main(argv: list[str] | None = None) -> int:
         links = links[: args.limit]
 
     if args.format == "md":
+        print(_tab_markdown(report))
+        print("\n## 已确认文章（去重）\n")
         print(format_markdown(links))
         return 0
-    payload = [
-        {
-            "account": link.account,
-            "title": link.title,
-            "url": link.canonical_url,
-            "short_url": link.short_url,
-            "first_seen": _iso(link.first_seen),
-            "last_seen": _iso(link.last_seen),
+    confirmed = [_article_json(link) for link in links]
+    if args.format == "report":
+        payload = {
+            "tabs": [
+                {"label": tab.label, "status": tab.status, "duplicate_of": tab.duplicate_of,
+                 "candidates": [_article_json(link) for link in tab.candidates]}
+                for tab in report.tabs
+            ],
+            "confirmed": confirmed,
         }
-        for link in links
-    ]
+    else:
+        payload = confirmed
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
