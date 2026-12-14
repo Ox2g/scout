@@ -170,6 +170,7 @@ def load_share_index(profile: Path) -> dict[str, dict[str, str]]:
         return {}
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+    targets: dict[str, set[str]] = {}
     for url, real_url, author, blob in rows:
         payload: dict[str, object] = {}
         if blob:
@@ -181,7 +182,7 @@ def load_share_index(profile: Path) -> dict[str, dict[str, str]]:
             except (ValueError, UnicodeDecodeError):
                 payload = {}
         keys = [key for value in (real_url, url) if (key := canonical_url(str(value or "")))]
-        if not keys:
+        if not keys or (len(set(keys)) > 1 and len({"/s/" in key for key in keys}) == 1):
             continue
         meta = {
             "title": str(payload.get("title") or "").strip(),
@@ -189,10 +190,25 @@ def load_share_index(profile: Path) -> dict[str, dict[str, str]]:
             "short_url": next((key for key in keys if "/s/" in key), ""),
             "canonical": next((key for key in keys if "/s?" in key), keys[0]),
         }
+        if meta["short_url"] and meta["canonical"] != meta["short_url"]:
+            targets.setdefault(meta["short_url"], set()).add(meta["canonical"])
         for key in keys:
             existing = index.get(key)
-            if existing is None or (not existing["title"] and meta["title"]):
+            if existing is None:
                 index[key] = meta
+            else:
+                index[key] = {
+                    "canonical": next((u for u in (existing["canonical"], meta["canonical"]) if "/s?" in u), key),
+                    "short_url": existing["short_url"] or meta["short_url"],
+                    "title": existing["title"] or meta["title"],
+                    "account": existing["account"] or meta["account"],
+                }
+    for short, articles in targets.items():
+        if len(articles) > 1:
+            index.pop(short, None)
+            for article in articles:
+                if index[article]["short_url"] == short:
+                    index[article]["short_url"] = ""
     return index
 
 

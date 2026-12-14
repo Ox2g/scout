@@ -201,6 +201,30 @@ class TestCollect(unittest.TestCase):
         self.assertEqual([(l.canonical_url, l.short_url) for l in links], [(canonical_url(LONG_A), SHORT_C)])
         self.assertLess(links[0].first_seen, links[0].last_seen)
 
+    def test_partial_share_rows_cannot_hide_a_known_alias(self) -> None:
+        profile = _profile(self.root)
+        cache = profile / "Cache" / "Cache_Data"
+        _touch(cache / "long_0", LONG_A.encode(), 3)
+        _touch(cache / "short_0", SHORT_C.encode(), 2)
+        _share_db(profile, [(SHORT_C, SHORT_C, "作者", {"title":"标题"}),
+                            (LONG_A, LONG_A, "作者", {"title":"标题"}),
+                            (SHORT_C, LONG_A, "作者", {"title":"标题"})])
+        self.assertEqual([(link.canonical_url, link.short_url) for link in collect(self.root, 0)],
+                         [(canonical_url(LONG_A), SHORT_C)])
+
+    def test_two_different_long_urls_cannot_be_share_aliases(self) -> None:
+        profile = _profile(self.root)
+        _touch(profile / "Cache" / "Cache_Data" / "one_0", LONG_B.encode(), 1)
+        _share_db(profile, [(LONG_B, LONG_A, "作者", {"title":"未经核对"})])
+        self.assertEqual([(link.canonical_url, link.title) for link in collect(self.root, 0)], [(LONG_B, "")])
+
+    def test_conflicting_share_mapping_cannot_identify_a_short_request(self) -> None:
+        profile = _profile(self.root)
+        _touch(profile / "Cache" / "Cache_Data" / "one_0", SHORT_C.encode(), 1)
+        _share_db(profile, [(SHORT_C, LONG_A, "作者", {"title":"甲"}),
+                            (SHORT_C, LONG_B, "作者", {"title":"乙"})])
+        self.assertFalse(any(link.title for link in collect(self.root, 0)))
+
     def test_without_share_data_title_stays_empty(self) -> None:
         profile = _profile(self.root)
         _touch(profile / "Cache" / "Cache_Data" / "b_0", LONG_B.encode(), age_seconds=10)
