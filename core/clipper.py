@@ -74,7 +74,10 @@ def is_clipped(db_path: Path, vault_root: Path, url: str) -> bool:
     norm_url = normalize_url(url)
     if not norm_url:
         raise ValueError("Invalid article URL")
-    if not db_path.exists():
+    try:
+        if db_path.stat().st_size == 0:
+            return False
+    except FileNotFoundError:
         return False
     with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row

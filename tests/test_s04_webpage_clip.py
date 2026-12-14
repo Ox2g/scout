@@ -55,6 +55,24 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_check_url_distinguishes_empty_index_from_lookup_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / "empty index.sqlite3"
+            args = ["--vault", str(root / "vault"), "--db", str(db_path), "check-url"]
+            url = "https://example.org/story"
+            for content, link, code, status in (
+                (b"", url, 0, "not_found"),
+                (b"broken index", url, 2, "error"),
+                (b"", "invalid", 2, "error"),
+            ):
+                with self.subTest(content=content, link=link):
+                    db_path.write_bytes(content)
+                    with redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(main([*args, link]), code)
+                    self.assertEqual(json.loads(output.getvalue())["status"], status)
+                    self.assertEqual(db_path.read_bytes(), content)
+
     def test_check_url_before_capture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
