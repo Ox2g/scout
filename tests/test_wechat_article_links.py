@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import struct
 import tempfile
 import time
 import unittest
@@ -29,9 +30,10 @@ LONG_B = "https://mp.weixin.qq.com/s?__biz=MzA1&mid=2650000002&idx=2&sn=bbb222"
 SHORT_C = "https://mp.weixin.qq.com/s/AbCdEf123456"
 
 
-def _touch(path: Path, payload: bytes, age_seconds: float) -> None:
+def _touch(path: Path, payload: bytes, age_seconds: float, body: bytes = b"") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(payload)
+    key = b"1/0/" + payload
+    path.write_bytes(struct.pack("<QIIII", 0xFCFB6D1BA7725C30, 5, len(key), 0, 0) + key + body)
     stamp = time.time() - age_seconds
     os.utime(path, (stamp, stamp))
 
@@ -89,6 +91,15 @@ class TestCollect(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
+
+    def test_only_article_request_keys_are_eligible(self) -> None:
+        profile = _profile(self.root)
+        cache = profile / "Cache" / "Cache_Data"
+        _touch(cache / "ref_0", b"https://example.org/", 1, b'"' + LONG_A.encode() + b'"')
+        _touch(cache / "nested_0", b"https://example.org/?next=" + LONG_B.encode(), 1)
+        _touch(cache / "real_0", SHORT_C.encode(), 2, b'"' + LONG_B.encode() + b'"')
+        (cache / "broken_0").write_bytes(b"invalid " + LONG_A.encode())
+        self.assertEqual([link.canonical_url for link in collect(self.root, 0)], [SHORT_C])
 
     def test_only_recent_entries_are_used_and_duplicates_merge(self) -> None:
         profile = _profile(self.root)

@@ -17,6 +17,7 @@ import json
 import re
 import shutil
 import sqlite3
+import struct
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -28,7 +29,8 @@ DEFAULT_PROFILES_ROOT = (
     / "Library/Containers/com.tencent.xinWeChat/Data/Documents/app_data/radium/web/profiles"
 )
 
-ARTICLE_URL_RE = re.compile(rb"https://mp\.weixin\.qq\.com/s(?:\?[^\"'<> )\\]+|/[A-Za-z0-9_-]{8,})")
+CACHE_HEADER = struct.Struct("<QIIII")
+CACHE_MAGIC = 0xFCFB6D1BA7725C30
 SHORT_PATH_RE = re.compile(r"^/s/([A-Za-z0-9_-]{8,})$")
 ELLIPSES = ("…", "...")
 PUNCTUATION = "“”\"\u2018\u2019「」『』（）()【】[]{}<>《》·、,，.。!！?？:：;；-—_ ，"
@@ -76,23 +78,13 @@ def discover_profiles(profiles_root: Path) -> list[Path]:
         for path in profiles_root.iterdir()
         if path.is_dir() and path.name.startswith("multitab") and (path / "Cache" / "Cache_Data").is_dir()
     ]
-    return sorted(found, key=_newest_cache_stamp, reverse=True)
-
-
-def _newest_cache_stamp(profile: Path) -> float:
-    newest = 0.0
-    for entry in _cache_entries(profile):
-        try:
-            newest = max(newest, entry.stat().st_mtime)
-        except OSError:
-            continue
-    return newest
+    return sorted(found)
 
 
 def _cache_entries(profile: Path) -> list[Path]:
     cache_dir = profile / "Cache" / "Cache_Data"
     try:
-        return [entry for entry in cache_dir.iterdir() if entry.is_file()]
+        return [entry for entry in cache_dir.glob("*_0") if not entry.is_symlink() and entry.is_file()]
     except OSError:
         return []
 
@@ -105,14 +97,19 @@ def scan_cache(profile: Path, since_ts: float) -> dict[str, list[float]]:
             stamp = entry.stat().st_mtime
             if stamp < since_ts:
                 continue
-            payload = entry.read_bytes()
-        except OSError:
+            with entry.open("rb") as stream:
+                header = stream.read(CACHE_HEADER.size)
+                magic, version, length, _, _ = CACHE_HEADER.unpack(header)
+                if magic != CACHE_MAGIC or version != 5 or not 0 < length <= 16384:
+                    continue
+                key = stream.read(length)
+                if len(key) != length or not key.startswith(b"1/0/https://mp.weixin.qq.com/s"):
+                    continue
+                canonical = canonical_url(key[4:].decode("utf-8"))
+                if canonical:
+                    seen.setdefault(canonical, []).append(stamp)
+        except (OSError, ValueError, struct.error):
             continue
-        for match in ARTICLE_URL_RE.findall(payload):
-            canonical = canonical_url(match.decode("utf-8", "replace"))
-            if canonical is None:
-                continue
-            seen.setdefault(canonical, []).append(stamp)
     return seen
 
 
