@@ -1,5 +1,6 @@
 """Tests for the WeChat built-in browser link extractor (scripts/ops/wechat_article_links.py)."""
 
+import gzip
 import json
 import os
 import sqlite3
@@ -172,6 +173,22 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertEqual(links[0].title, "")
         self.assertEqual(links[0].short_url, "")
+
+    def test_verified_gzip_head_supplies_missing_title_only_for_its_own_request(self) -> None:
+        profile = _profile(self.root)
+        cache = profile / "Cache" / "Cache_Data"
+        head = f'<head><meta property="og:title" content="A &amp; B"><meta property="og:url" content="{LONG_A_OTHER}"></head>'
+        _touch(cache / "one_0", LONG_A.encode(), 3, gzip.compress(head.encode()))
+        _touch(cache / "two_0", LONG_B.encode(), 2, head.encode())
+        _share_db(profile, [(LONG_B, LONG_B, "作者", {"title":"另一篇"})])
+        self.assertEqual([link.title for link in collect(self.root, 0)], ["A & B"])
+
+    def test_conflicting_title_is_not_a_confirmed_article(self) -> None:
+        profile = _profile(self.root)
+        body = f'<head><meta property="og:title" content="不同"><meta property="og:url" content="{LONG_A}"></head>'
+        _touch(profile / "Cache" / "Cache_Data" / "one_0", LONG_A.encode(), 1, body.encode())
+        _share_db(profile, [(SHORT_C, LONG_A, "作者", {"title": "原题"})])
+        self.assertEqual(collect(self.root, 0), [])
 
     def test_profile_data_is_left_untouched(self) -> None:
         profile = _profile(self.root)

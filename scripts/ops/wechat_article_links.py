@@ -20,7 +20,10 @@ import sqlite3
 import struct
 import sys
 import tempfile
+import zlib
+from collections.abc import Iterator
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -96,9 +99,38 @@ def _cache_entries(profile: Path) -> list[Path]:
         return []
 
 
-def scan_cache(profile: Path, since_ts: float) -> dict[str, list[float]]:
-    """Map canonical article url to cache write timestamps at or after since_ts."""
-    seen: dict[str, list[float]] = {}
+class _PageHead(HTMLParser):
+    """Only the two identity fields in the bounded HTML prefix are relevant."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fields: dict[str, str] = {}
+        self.finished = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "body":
+            self.finished = True
+        if tag == "meta" and not self.finished:
+            attributes = dict(attrs)
+            name = attributes.get("property")
+            if name in {"og:url", "og:title"}:
+                self.fields.setdefault(name, (attributes.get("content") or "").strip())
+
+    def handle_endtag(self, tag):
+        if tag == "head":
+            self.finished = True
+
+
+def _page_identity(prefix: bytes) -> dict[str, str]:
+    if prefix.startswith(b"\x1f\x8b"):
+        prefix = zlib.decompressobj(31).decompress(prefix, 65536)
+    parser = _PageHead()
+    parser.feed(prefix.decode("utf-8", "replace"))
+    return parser.fields
+
+
+def scan_cache(profile: Path, since_ts: float) -> Iterator[tuple[str, float, dict[str, str]]]:
+    """Yield request identity, write time and bounded page metadata."""
     for entry in _cache_entries(profile):
         try:
             stamp = entry.stat().st_mtime
@@ -114,10 +146,9 @@ def scan_cache(profile: Path, since_ts: float) -> dict[str, list[float]]:
                     continue
                 canonical = canonical_url(key[4:].decode("utf-8"))
                 if canonical:
-                    seen.setdefault(canonical, []).append(stamp)
-        except (OSError, ValueError, struct.error):
+                    yield canonical, stamp, _page_identity(stream.read(65536))
+        except (OSError, ValueError, struct.error, zlib.error):
             continue
-    return seen
 
 
 def load_share_index(profile: Path) -> dict[str, dict[str, str]]:
@@ -173,28 +204,36 @@ def collect(profiles_root: Path, since_ts: float, profile_name: str | None = Non
         if not profile.is_dir():
             continue
         share = load_share_index(profile)
-        for request_url, stamps in scan_cache(profile, since_ts).items():
+        for request_url, stamp, head in scan_cache(profile, since_ts):
             meta = share.get(request_url, {})
             canonical = meta.get("canonical", request_url)
-            first, last = min(stamps), max(stamps)
+            title = meta.get("title", "")
+            if "og:url" in head:
+                page_url = canonical_url(head["og:url"])
+                if page_url not in {canonical, request_url, meta.get("short_url")} or not page_url:
+                    continue
+                page_title = head.get("og:title", "")
+                if title and page_title and _normalize_label(title) != _normalize_label(page_title):
+                    continue
+                title = title or page_title
             existing = merged.get(canonical)
             if existing is None:
                 merged[canonical] = ArticleLink(
                     canonical_url=canonical,
                     short_url=meta.get("short_url", ""),
-                    title=meta.get("title", ""),
+                    title=title,
                     account=meta.get("account", ""),
-                    first_seen=first,
-                    last_seen=last,
+                    first_seen=stamp,
+                    last_seen=stamp,
                 )
                 continue
             merged[canonical] = ArticleLink(
                 canonical_url=canonical,
                 short_url=existing.short_url or meta.get("short_url", ""),
-                title=existing.title or meta.get("title", ""),
+                title=existing.title or title,
                 account=existing.account or meta.get("account", ""),
-                first_seen=min(existing.first_seen, first),
-                last_seen=max(existing.last_seen, last),
+                first_seen=min(existing.first_seen, stamp),
+                last_seen=max(existing.last_seen, stamp),
             )
     return sorted(merged.values(), key=lambda link: link.last_seen, reverse=True)
 
