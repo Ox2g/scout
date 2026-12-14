@@ -1,7 +1,11 @@
+import io
+import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
+from core.cli import main
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
 from core.recommender import RecommendationService
@@ -189,6 +193,25 @@ class TestS05AndS06Sources(unittest.TestCase):
         self.assertIsNone(doc.blocked_reason)
         self.assertIn("Ontology 不是数据的镜子", doc.body_markdown)
         self.assertIn("先理解领域", doc.body_markdown)
+
+    def test_wechat_preflight_checks_the_share_alias_before_capture(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = root / "vault"
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            short = "https://mp.weixin.qq.com/s/Abcdef123"
+            long = "https://mp.weixin.qq.com/s?__biz=MzA0&mid=100&idx=1&sn=xyz"
+            args = ["--vault", str(vault), "--db", str(db.db_path), "check-url", long, "--alias"]
+            clipper = ScoutClipper(db, vault, image_fetcher=lambda u: (TINY_PNG_BYTES, "png"))
+            saved = clipper.clip_url(short, provided_html=WECHAT_READABLE_HTML)
+            self.assertEqual(saved.status, "clipped")
+            for alias, code, status in [(short, 0, "duplicate"), (short + "x", 0, "not_found"),
+                                         ("invalid", 2, "error")]:
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main([*args, alias]), code)
+                    self.assertEqual(json.loads(output.getvalue())["status"], status)
+            self.assertEqual(len(list(vault.rglob("*.md"))), 1)
 
     def test_s05_wechat_readable_and_blocked_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

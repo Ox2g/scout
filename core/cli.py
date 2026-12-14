@@ -40,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     check = sub.add_parser("check-url", help="Check the local index before opening a URL")
     check.add_argument("url", help="Article source URL")
+    check.add_argument("--alias", action="append", default=[], help="Also check a known alternate URL for this article")
 
     clip_p = sub.add_parser("clip", help="Clip a URL or captured HTML into Obsidian and SQLite")
     clip_p.add_argument("url", help="Article source URL")
@@ -104,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.command == "check-url":
         try:
-            duplicate = is_clipped(cfg.db_path, cfg.vault_root, args.url)
+            duplicate = any(is_clipped(cfg.db_path, cfg.vault_root, url) for url in [args.url, *args.alias])
         except (ValueError, OSError, sqlite3.Error) as exc:
             print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
             return 2
