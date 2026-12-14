@@ -257,28 +257,51 @@ def _normalize_label(text: str) -> str:
     return label
 
 
-def filter_by_tab_labels(
-    links: list[ArticleLink], labels: list[str]
-) -> tuple[list[ArticleLink], list[str], list[ArticleLink]]:
-    """Keep only articles whose title starts with a title still visible in the tab strip."""
+@dataclass
+class TabMatch:
+    label: str
+    candidates: list[ArticleLink]
+    duplicate_of: int | None = None
+
+    @property
+    def status(self) -> str:
+        if not self.candidates:
+            return "missing"
+        return "confirmed" if len(self.candidates) == 1 else "ambiguous"
+
+
+@dataclass
+class TabReport:
+    tabs: list[TabMatch]
+    confirmed: list[ArticleLink]
+    dropped: list[ArticleLink]
+
+
+def filter_by_tab_labels(links: list[ArticleLink], labels: list[str]) -> TabReport:
+    """A prefix can identify candidates, never their order or multiplicity."""
     normalized = [(_normalize_label(link.title), link) for link in links]
-    grouped: dict[str, list[str]] = {}
-    for raw in labels:
+    tabs: list[TabMatch] = []
+    confirmed: list[ArticleLink] = []
+    first_tab: dict[str, int] = {}
+    considered: set[str] = set()
+    for position, raw in enumerate(labels, 1):
         key = _normalize_label(raw)
-        grouped.setdefault(key, []).append((raw or "").strip())
-    keep: set[str] = set()
-    unmatched: list[str] = []
-    for label, raw_labels in grouped.items():
-        matches = [link for title, link in normalized if label and title.startswith(label)]
-        if not matches:
-            unmatched.extend(raw_labels)
-            continue
-        keep.update(link.canonical_url for link in matches)
-        if len(raw_labels) > len(matches):
-            unmatched.extend(raw_labels[len(matches):])
-    kept = [link for link in links if link.canonical_url in keep]
-    dropped = [link for link in links if link.canonical_url not in keep]
-    return kept, unmatched, dropped
+        truncated = raw.rstrip().endswith(ELLIPSES)
+        matches = [
+            link for title, link in normalized
+            if key and (title.startswith(key) if truncated else title == key)
+        ]
+        matches.sort(key=lambda link: (link.title, link.canonical_url))
+        considered.update(link.canonical_url for link in matches)
+        tab = TabMatch(raw, matches)
+        if tab.status == "confirmed":
+            url = matches[0].canonical_url
+            tab.duplicate_of = first_tab.get(url)
+            if tab.duplicate_of is None:
+                first_tab[url] = position
+                confirmed.append(matches[0])
+        tabs.append(tab)
+    return TabReport(tabs, confirmed, [link for link in links if link.canonical_url not in considered])
 
 
 def _local(stamp: float) -> dt.datetime:
@@ -351,11 +374,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     links = collect(args.profiles_root, since_ts, args.profile)
-    links, unmatched, dropped = filter_by_tab_labels(links, labels)
-    if dropped:
-        print(f"已排除 {len(dropped)} 篇不在标签栏的文章。", file=sys.stderr)
-    if unmatched:
-        print("标签栏中这些标题没有对应的缓存记录：" + "、".join(unmatched), file=sys.stderr)
+    report = filter_by_tab_labels(links, labels)
+    links = report.confirmed
+    if report.dropped:
+        print(f"已排除 {len(report.dropped)} 篇未匹配标签的文章。", file=sys.stderr)
+    for position, tab in enumerate(report.tabs, 1):
+        if tab.status == "ambiguous":
+            print(f"标签 {position}「{tab.label}」有多个候选，未自动选择。", file=sys.stderr)
+        if tab.status == "missing":
+            print(f"标签 {position}「{tab.label}」未匹配，需核对标题或时间窗。", file=sys.stderr)
 
     if args.limit and args.limit > 0:
         links = links[: args.limit]

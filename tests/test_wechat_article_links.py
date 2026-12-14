@@ -251,38 +251,43 @@ class TestTabFilter(unittest.TestCase):
             _link("Anthropic聊Agent记忆:记忆靠“做梦整理“", "ChallengeHub", 1),
         ]
 
-        kept, unmatched, dropped = filter_by_tab_labels(links, ["淘宝…", "如何…", "Anth…", "Anth…"])
-
-        self.assertEqual([link.canonical_url for link in kept], [links[i].canonical_url for i in (0, 1, 3, 4)])
-        self.assertEqual(unmatched, [])
-        self.assertEqual([link.canonical_url for link in dropped], [links[2].canonical_url])
+        report = filter_by_tab_labels(links, ["淘宝…", "如何…", "Anth…", "Anth…"])
+        self.assertEqual(report.confirmed, links[:2])
+        self.assertEqual([tab.status for tab in report.tabs], ["confirmed", "confirmed", "ambiguous", "ambiguous"])
+        self.assertEqual(report.dropped, [links[2]])
 
     def test_tab_without_cached_article_is_reported(self) -> None:
         link = _link("首个成体系的具身智能中文教程开源了！", "Datawhale", 1)
 
-        kept, unmatched, dropped = filter_by_tab_labels([link], ["首个…", "基于…"])
-
-        self.assertEqual([item.canonical_url for item in kept], [link.canonical_url])
-        self.assertEqual(unmatched, ["基于…"])
-        self.assertEqual(dropped, [])
+        report = filter_by_tab_labels([link], ["首个…", "基于…"])
+        self.assertEqual(report.confirmed, [link])
+        self.assertEqual(report.tabs[1].status, "missing")
+        self.assertEqual(report.dropped, [])
 
     def test_single_character_tab_label_still_matches(self) -> None:
         link = _link("“笑死，谷歌亲自教你怎么蒸馏 Gemini”", "InfoQ", 1)
 
-        kept, _, _ = filter_by_tab_labels([link], ["笑…"])
+        self.assertEqual(filter_by_tab_labels([link], ["笑…"]).confirmed, [link])
 
-        self.assertEqual(len(kept), 1)
-
-    def test_duplicate_labels_keep_every_candidate_article(self) -> None:
+    def test_ambiguous_prefix_never_authorizes_a_candidate_even_for_repeated_tabs(self) -> None:
         links = [
             _link("基于本体的AI数据研发落地：淘宝行业经营分析实战", "大淘宝技术", 2),
             _link("基于 LLM Wiki、OKF 与 Git 的Agent知识库", "千问AI平台", 1),
         ]
 
-        kept, unmatched, _ = filter_by_tab_labels(links, ["基于…", "基于…", "基于…"])
+        for count in (1, 2, 3):
+            report = filter_by_tab_labels(links, ["基于…"] * count)
+            self.assertEqual(report.confirmed, [])
+            self.assertEqual([tab.status for tab in report.tabs], ["ambiguous"] * count)
+            self.assertCountEqual(report.tabs[0].candidates, links)
 
-        self.assertEqual(len(kept), 2)
-        self.assertEqual(unmatched, ["基于…"])
+    def test_cache_order_cannot_change_tab_order_or_repeat_mapping(self) -> None:
+        a, b, c = [_link(title, "作者", i) for i, title in enumerate(["完整标题", "完整标题续", "其他文章"])]
+        for order in permutations([a, b, c]):
+            report = filter_by_tab_labels(list(order), ["其…", "完整标题", "其他文章", "完整…"])
+            self.assertEqual(report.confirmed, [c, a])
+            self.assertEqual([tab.duplicate_of for tab in report.tabs], [None, None, 1, None])
+            self.assertEqual(report.tabs[3].status, "ambiguous")
 
 
 if __name__ == "__main__":
