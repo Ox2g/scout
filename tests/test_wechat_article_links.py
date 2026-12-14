@@ -1,0 +1,229 @@
+"""Tests for the WeChat built-in browser link extractor (scripts/ops/wechat_article_links.py)."""
+
+import json
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from scripts.ops.wechat_article_links import (
+    ArticleLink,
+    canonical_url,
+    collect,
+    discover_profiles,
+    filter_by_tab_labels,
+    format_markdown,
+)
+
+LONG_A = (
+    "https://mp.weixin.qq.com/s?__biz=MzA0MDAwMDAwMA==&mid=2650000001&idx=1"
+    "&sn=aaa111&scene=334&ascene=7&devicetype=UnifiedPCMac&key=zzz"
+)
+LONG_A_OTHER = (
+    "https://mp.weixin.qq.com/s?__biz=MzA0MDAwMDAwMA==&mid=2650000001&idx=1"
+    "&sn=aaa111&chksm=deadbeef"
+)
+LONG_B = "https://mp.weixin.qq.com/s?__biz=MzA1&mid=2650000002&idx=2&sn=bbb222"
+SHORT_C = "https://mp.weixin.qq.com/s/AbCdEf123456"
+
+
+def _touch(path: Path, payload: bytes, age_seconds: float) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+    stamp = time.time() - age_seconds
+    os.utime(path, (stamp, stamp))
+
+
+def _share_db(profile: Path, rows: list[tuple[str, str, str, dict]]) -> None:
+    profile.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(profile / "Share Data")
+    conn.execute(
+        "CREATE TABLE share_data_table ( id INTEGER PRIMARY KEY, url TEXT, real_url TEXT,"
+        " author TEXT, share_data BLOB, enable_menu_item INTEGER NOT NULL DEFAULT 0)"
+    )
+    for url, real_url, author, payload in rows:
+        conn.execute(
+            "INSERT INTO share_data_table (url, real_url, author, share_data) VALUES (?,?,?,?)",
+            (url, real_url, author, json.dumps(payload, ensure_ascii=False).encode()),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _link(title: str, account: str, order: int) -> ArticleLink:
+    return ArticleLink(
+        canonical_url=f"https://mp.weixin.qq.com/s/test{order}",
+        short_url="",
+        title=title,
+        account=account,
+        first_seen=float(order),
+        last_seen=float(order),
+    )
+
+
+def _profile(root: Path, name: str = "multitab_demo") -> Path:
+    profile = root / name
+    (profile / "Cache" / "Cache_Data").mkdir(parents=True, exist_ok=True)
+    return profile
+
+
+class TestCanonicalUrl(unittest.TestCase):
+    def test_tracking_parameters_collapse_to_stable_article_key(self) -> None:
+        self.assertEqual(canonical_url(LONG_A), canonical_url(LONG_A_OTHER))
+        canonical = canonical_url(LONG_A)
+        self.assertEqual(
+            canonical,
+            "https://mp.weixin.qq.com/s?__biz=MzA0MDAwMDAwMA==&mid=2650000001&idx=1&sn=aaa111",
+        )
+
+    def test_short_link_is_kept_and_non_article_urls_are_rejected(self) -> None:
+        self.assertEqual(canonical_url(SHORT_C), SHORT_C)
+        self.assertIsNone(canonical_url("https://mp.weixin.qq.com/mp/profile_ext?action=home"))
+        self.assertIsNone(canonical_url("https://example.org/s?__biz=a&mid=1&sn=b"))
+
+
+class TestCollect(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def test_only_recent_entries_are_used_and_duplicates_merge(self) -> None:
+        profile = _profile(self.root)
+        cache = profile / "Cache" / "Cache_Data"
+        _touch(cache / "new1_0", LONG_A.encode(), age_seconds=60)
+        _touch(cache / "new2_0", LONG_A_OTHER.encode(), age_seconds=120)
+        _touch(cache / "new3_0", LONG_B.encode(), age_seconds=30)
+        _touch(cache / "old_0", SHORT_C.encode(), age_seconds=30 * 86400)
+
+        links = collect(self.root, since_ts=time.time() - 600)
+
+        self.assertEqual(len(links), 2)
+        self.assertEqual([link.canonical_url for link in links], [canonical_url(LONG_B), canonical_url(LONG_A)])
+        self.assertLess(links[1].first_seen, links[1].last_seen)
+
+    def test_share_metadata_supplies_title_and_account(self) -> None:
+        profile = _profile(self.root)
+        _touch(profile / "Cache" / "Cache_Data" / "a_0", LONG_A.encode(), age_seconds=10)
+        _share_db(
+            profile,
+            [(  "https://mp.weixin.qq.com/s/ShortA",
+                LONG_A_OTHER,
+                "智猩猩AI",
+                {"title": "3万星清华开放式多Agent交互课堂", "brandName": "智猩猩AI"},
+            )],
+        )
+
+        links = collect(self.root, since_ts=time.time() - 600)
+
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0].title, "3万星清华开放式多Agent交互课堂")
+        self.assertEqual(links[0].account, "智猩猩AI")
+        self.assertEqual(links[0].short_url, "https://mp.weixin.qq.com/s/ShortA")
+
+    def test_short_link_article_matches_share_row_by_url(self) -> None:
+        profile = _profile(self.root)
+        _touch(profile / "Cache" / "Cache_Data" / "c_0", SHORT_C.encode(), age_seconds=10)
+        _share_db(profile, [(SHORT_C, SHORT_C, "Datawhale", {"title": "具身智能教程", "brandName": "Datawhale"})])
+
+        links = collect(self.root, since_ts=time.time() - 600)
+
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0].title, "具身智能教程")
+
+    def test_without_share_data_title_stays_empty(self) -> None:
+        profile = _profile(self.root)
+        _touch(profile / "Cache" / "Cache_Data" / "b_0", LONG_B.encode(), age_seconds=10)
+
+        links = collect(self.root, since_ts=time.time() - 600)
+
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0].title, "")
+        self.assertEqual(links[0].short_url, "")
+
+    def test_profile_data_is_left_untouched(self) -> None:
+        profile = _profile(self.root)
+        _touch(profile / "Cache" / "Cache_Data" / "a_0", LONG_A.encode(), age_seconds=10)
+        _share_db(profile, [(SHORT_C, SHORT_C, "x", {"title": "t"})])
+        before = sorted(p.name for p in profile.rglob("*"))
+
+        collect(self.root, since_ts=time.time() - 600)
+
+        self.assertEqual(sorted(p.name for p in profile.rglob("*")), before)
+
+    def test_discover_profiles_skips_directories_without_cache(self) -> None:
+        _profile(self.root, "multitab_one")
+        (self.root / "webview_two").mkdir()
+        (self.root / "multitab_empty").mkdir()
+
+        names = [path.name for path in discover_profiles(self.root)]
+
+        self.assertEqual(names, ["multitab_one"])
+
+
+class TestMarkdown(unittest.TestCase):
+    def test_markdown_lists_account_title_and_link(self) -> None:
+        link = ArticleLink(
+            canonical_url=LONG_A,
+            short_url="https://mp.weixin.qq.com/s/ShortA",
+            title="标题|带竖线",
+            account="智猩猩AI",
+            first_seen=time.time(),
+            last_seen=time.time(),
+        )
+        text = format_markdown([link])
+        self.assertIn("智猩猩AI", text)
+        self.assertIn("标题\\|带竖线", text)
+        self.assertIn(LONG_A, text)
+
+
+class TestTabFilter(unittest.TestCase):
+    """Only articles that are still visible in the browser tab strip may be collected."""
+
+    def test_articles_matching_visible_tabs_survive_and_closed_tabs_are_dropped(self) -> None:
+        links = [
+            _link("淘宝闪购本体平台：让人与 AI Agent 共用一份实时可信的业务知识", "阿里技术", 5),
+            _link("如何为 RCA Agent 构建高质量评测集？——来自真实故障的实践与取舍", "阿里技术", 4),
+            _link("成年人学钢琴：每天必练基本功 + 极简练法", "琴音观心", 3),
+            _link("Anthropic新作：挖出了AI Teams落地的最大瓶颈", "PaperAgent", 2),
+            _link("Anthropic聊Agent记忆:记忆靠“做梦整理“", "ChallengeHub", 1),
+        ]
+
+        kept, unmatched, dropped = filter_by_tab_labels(links, ["淘宝…", "如何…", "Anth…", "Anth…"])
+
+        self.assertEqual([link.canonical_url for link in kept], [links[i].canonical_url for i in (0, 1, 3, 4)])
+        self.assertEqual(unmatched, [])
+        self.assertEqual([link.canonical_url for link in dropped], [links[2].canonical_url])
+
+    def test_tab_without_cached_article_is_reported(self) -> None:
+        link = _link("首个成体系的具身智能中文教程开源了！", "Datawhale", 1)
+
+        kept, unmatched, dropped = filter_by_tab_labels([link], ["首个…", "基于…"])
+
+        self.assertEqual([item.canonical_url for item in kept], [link.canonical_url])
+        self.assertEqual(unmatched, ["基于…"])
+        self.assertEqual(dropped, [])
+
+    def test_single_character_tab_label_still_matches(self) -> None:
+        link = _link("“笑死，谷歌亲自教你怎么蒸馏 Gemini”", "InfoQ", 1)
+
+        kept, _, _ = filter_by_tab_labels([link], ["笑…"])
+
+        self.assertEqual(len(kept), 1)
+
+    def test_duplicate_labels_keep_every_candidate_article(self) -> None:
+        links = [
+            _link("基于本体的AI数据研发落地：淘宝行业经营分析实战", "大淘宝技术", 2),
+            _link("基于 LLM Wiki、OKF 与 Git 的Agent知识库", "千问AI平台", 1),
+        ]
+
+        kept, unmatched, _ = filter_by_tab_labels(links, ["基于…", "基于…", "基于…"])
+
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(unmatched, ["基于…"])
+
+
+if __name__ == "__main__":
+    unittest.main()

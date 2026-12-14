@@ -17,7 +17,10 @@
 # Locally installed Scout skills
 /.agents/skills/scout-clip
 /.agents/skills/scout-tags
+/.agents/skills/scout-wechat-batch
 
+# Agent-managed worktrees inside the repository
+/.agents/worktrees/
 # macOS builds and Xcode user data
 .build/
 Scout.app/
