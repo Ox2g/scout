@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import sqlite3
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -55,6 +56,16 @@ class ClipResult:
     recommendation_tier: str | None = None
     recommendation_rationale: str | None = None
     trace_id: str = ""
+
+
+def _indexed_article(conn: sqlite3.Connection, vault_root: Path, norm_url: str) -> sqlite3.Row | None:
+    existing = conn.execute(
+        "SELECT * FROM articles WHERE normalized_url = ? AND status = 'indexed'",
+        (norm_url,),
+    ).fetchone()
+    if existing is not None and (vault_root / existing["relative_path"]).exists():
+        return existing
+    return None
 
 
 class ScoutClipper:
@@ -127,11 +138,8 @@ class ScoutClipper:
 
         # Fast path: duplicate URL already clipped and present on disk
         with self.db.connect() as conn:
-            existing = conn.execute(
-                "SELECT * FROM articles WHERE normalized_url = ? AND status = 'indexed'",
-                (norm_url,),
-            ).fetchone()
-            if existing is not None and (self.vault_root / existing["relative_path"]).exists():
+            existing = _indexed_article(conn, self.vault_root, norm_url)
+            if existing is not None:
                 existing_tags = [
                     r["name"]
                     for r in conn.execute(
