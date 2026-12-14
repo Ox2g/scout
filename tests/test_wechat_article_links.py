@@ -7,6 +7,7 @@ import struct
 import tempfile
 import time
 import unittest
+from itertools import permutations
 from pathlib import Path
 
 from scripts.ops.wechat_article_links import (
@@ -72,6 +73,14 @@ def _profile(root: Path, name: str = "multitab_demo") -> Path:
 
 
 class TestCanonicalUrl(unittest.TestCase):
+    def test_validate_identity_and_ignore_parameter_order(self) -> None:
+        base = "https://mp.weixin.qq.com/s?"
+        for params in permutations(["__biz=A%3D%3D", "mid=1", "idx=2", "sn=abc", "key=ignore"]):
+            self.assertEqual(canonical_url(base + "&".join(params)), base + "__biz=A==&mid=1&idx=2&sn=abc")
+        for tail in ("", "&sn=abc%26key%3Dother", "&sn=a&sn=b", "&sn=x&idx=hello"):
+            self.assertIsNone(canonical_url(base + "__biz=A&mid=1" + tail))
+        self.assertEqual(canonical_url(SHORT_C + "?scene=2"), SHORT_C)
+
     def test_tracking_parameters_collapse_to_stable_article_key(self) -> None:
         self.assertEqual(canonical_url(LONG_A), canonical_url(LONG_A_OTHER))
         canonical = canonical_url(LONG_A)
@@ -143,6 +152,16 @@ class TestCollect(unittest.TestCase):
 
         self.assertEqual(len(links), 1)
         self.assertEqual(links[0].title, "具身智能教程")
+
+    def test_share_aliases_merge_even_when_short_link_was_loaded_last(self) -> None:
+        profile = _profile(self.root)
+        cache = profile / "Cache" / "Cache_Data"
+        _touch(cache / "a_0", LONG_A.encode(), 5)
+        _touch(cache / "b_0", SHORT_C.encode(), 1)
+        _share_db(profile, [(SHORT_C + "?scene=2", LONG_A_OTHER, "作者", {"title": "文章"})])
+        links = collect(self.root, 0)
+        self.assertEqual([(l.canonical_url, l.short_url) for l in links], [(canonical_url(LONG_A), SHORT_C)])
+        self.assertLess(links[0].first_seen, links[0].last_seen)
 
     def test_without_share_data_title_stays_empty(self) -> None:
         profile = _profile(self.root)

@@ -31,7 +31,7 @@ DEFAULT_PROFILES_ROOT = (
 
 CACHE_HEADER = struct.Struct("<QIIII")
 CACHE_MAGIC = 0xFCFB6D1BA7725C30
-SHORT_PATH_RE = re.compile(r"^/s/([A-Za-z0-9_-]{8,})$")
+SHORT_PATH_RE = re.compile(r"^/s/([A-Za-z0-9_-]{6,})$")
 ELLIPSES = ("…", "...")
 PUNCTUATION = "“”\"\u2018\u2019「」『』（）()【】[]{}<>《》·、,，.。!！?？:：;；-—_ ，"
 
@@ -51,21 +51,28 @@ def canonical_url(url: str) -> str | None:
     if not url:
         return None
     candidate = url.replace("&amp;", "&").strip()
-    parts = urlsplit(candidate)
-    if parts.netloc != "mp.weixin.qq.com":
+    try:
+        parts = urlsplit(candidate)
+    except ValueError:
+        return None
+    if parts.scheme not in {"http", "https"} or parts.netloc != "mp.weixin.qq.com":
         return None
     short = SHORT_PATH_RE.match(parts.path)
-    if short and not parts.query:
+    if short:
         return f"https://mp.weixin.qq.com/s/{short.group(1)}"
     if parts.path.rstrip("/") != "/s":
         return None
-    query = parse_qs(parts.query)
+    query = parse_qs(parts.query, keep_blank_values=True)
+    if any(len(query.get(k, [])) > 1 for k in ("__biz", "mid", "idx", "sn")):
+        return None
     biz = (query.get("__biz") or [""])[0]
     mid = (query.get("mid") or [""])[0]
     sn = (query.get("sn") or [""])[0]
-    if not (biz and mid and sn):
+    idx = query.get("idx", ["1"])[0]
+    if not (re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", biz)
+            and re.fullmatch(r"[0-9]+", mid) and re.fullmatch(r"[0-9]+", idx)
+            and re.fullmatch(r"[a-zA-Z0-9_-]+", sn)):
         return None
-    idx = (query.get("idx") or ["1"])[0] or "1"
     return f"https://mp.weixin.qq.com/s?__biz={biz}&mid={mid}&idx={idx}&sn={sn}"
 
 
@@ -142,14 +149,16 @@ def load_share_index(profile: Path) -> dict[str, dict[str, str]]:
                     payload = decoded
             except (ValueError, UnicodeDecodeError):
                 payload = {}
+        keys = [key for value in (real_url, url) if (key := canonical_url(str(value or "")))]
+        if not keys:
+            continue
         meta = {
             "title": str(payload.get("title") or "").strip(),
             "account": str(payload.get("brandName") or author or "").strip(),
-            "short_url": str(url or "").strip(),
+            "short_url": next((key for key in keys if "/s/" in key), ""),
+            "canonical": next((key for key in keys if "/s?" in key), keys[0]),
         }
-        for key in (canonical_url(str(real_url or "")), canonical_url(str(url or ""))):
-            if key is None:
-                continue
+        for key in keys:
             existing = index.get(key)
             if existing is None or (not existing["title"] and meta["title"]):
                 index[key] = meta
@@ -164,8 +173,9 @@ def collect(profiles_root: Path, since_ts: float, profile_name: str | None = Non
         if not profile.is_dir():
             continue
         share = load_share_index(profile)
-        for canonical, stamps in scan_cache(profile, since_ts).items():
-            meta = share.get(canonical, {})
+        for request_url, stamps in scan_cache(profile, since_ts).items():
+            meta = share.get(request_url, {})
+            canonical = meta.get("canonical", request_url)
             first, last = min(stamps), max(stamps)
             existing = merged.get(canonical)
             if existing is None:
