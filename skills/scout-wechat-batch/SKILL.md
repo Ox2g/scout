@@ -21,7 +21,7 @@ description: 列出或批量收录微信内置浏览器里打开的公众号文�
 
 ## 2. 从本机恢复链接
 
-从 Scout 源码根目录运行，Python 3.11 以上。若分步运行命令，使用实际临时路径。
+从 Scout 源码根目录运行。先用 `python3 --version` 确认版本至少为 3.11。若默认命令指向旧版，查找已安装的兼容解释器（如 `python3.12`），下面所有 Python 命令统一使用它。若分步运行命令，使用实际临时路径。
 
 ```bash
 python3 scripts/ops/wechat_article_links.py \
