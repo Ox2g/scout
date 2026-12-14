@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Recover WeChat Official Account article links that WeChat's built-in browser loaded recently.
 
-WeChat renders article tabs inside its own Chromium ("radium") browser. That view exposes no
-accessibility tree and its History database is encrypted, so the only reliable local evidence of
-which articles were opened is the browser cache plus the plaintext "Share Data" sqlite file that
-holds each article's title and account name. This script joins the two, optionally keeps only the
-articles whose titles are still visible in the tab strip, and prints the result. It never writes
-into the WeChat container: "Share Data" is copied to a temporary directory and removed afterwards.
+Match visible labels against recent Chromium request keys and local share metadata.
+The cache cannot prove tab liveness. Only unique matches enter the actionable list.
+Share Data is queried from a temporary copy. No article body is saved or fetched.
 """
 
 from __future__ import annotations
