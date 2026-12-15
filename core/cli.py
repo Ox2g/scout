@@ -123,7 +123,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "article":
         try:
-            apply_action(db, cfg.vault_root, args.action, json.load(sys.stdin))
+            result = apply_action(db, cfg.vault_root, args.action, json.load(sys.stdin))
+            if args.action == "delete":
+                print(json.dumps(result))
         except (ValueError, OSError) as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2

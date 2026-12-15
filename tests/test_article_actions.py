@@ -15,6 +15,16 @@ from core.writer import ClippingWriter
 
 
 class ArticleActions(unittest.TestCase):
+    def test_mixed_delete_counts_and_rolls_back_stale_batch(self):
+        ClippingWriter(self.db, self.vault).record_pending_retry("https://example.org", "blocked")
+        rows = self.rows()
+        self.assertNotEqual(self.act("delete", *rows, rows[0]), 0)
+        self.assertEqual(len(self.rows()), 2)
+        self.assertEqual(self.file.read_text(), self.original)
+        self.assertEqual(self.act("delete", *rows), 0)
+        self.assertEqual(json.loads(self.output.getvalue()), {"moved": 1, "records_only": 1})
+        self.assertEqual(self.rows(), [])
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -40,7 +50,8 @@ class ArticleActions(unittest.TestCase):
         data = [{k: row[k] for k in keys} for row in rows]
         args = ["--vault", str(self.vault), "--db", str(self.db.db_path),
                 "--log-dir", str(self.root / "logs"), "article", action]
-        with patch("sys.stdin", io.StringIO(json.dumps(data))), redirect_stdout(io.StringIO()):
+        self.output = io.StringIO()
+        with patch("sys.stdin", io.StringIO(json.dumps(data))), redirect_stdout(self.output):
             return main(args)
 
     def test_choices_persist_until_restored_or_issue_changes(self):

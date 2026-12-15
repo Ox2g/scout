@@ -64,10 +64,10 @@ def _verify_article(path: Path, expected: str) -> None:
         raise ValueError("文章已修改，请重新扫描")
 
 
-def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> None:
+def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> bool:
     relative = row["relative_path"]
     if row["status"] == "pending_retry" and relative == f"pending://{row['id']}":
-        return
+        return False
     article = vault / relative
     if (article.parent != vault / "Clippings" or article.suffix.lower() != ".md"
             or Path(relative).is_absolute() or article.is_symlink()):
@@ -95,23 +95,26 @@ def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> None:
             _verify_article(destination, row["content_hash"])
     if os.path.lexists(article):
         raise ValueError("文章已重新出现，请重新扫描")
+    return bool(files or images)
 
 
-def apply_action(db: ScoutDatabase, vault: Path, action: str, targets: list[dict]) -> None:
+def apply_action(db: ScoutDatabase, vault: Path, action: str, targets: list[dict]) -> dict[str, int]:
     if not isinstance(targets, list) or not targets:
         raise ValueError("请选择文章")
     with ExitStack() as stack, ExitStack() as rollback:
         if action == "delete":
             folder = vault / "Clippings"
-            if len(targets) != 1 or folder.is_symlink() or not folder.is_dir():
-                raise ValueError("请在有效资料库中单篇删除")
+            if folder.is_symlink() or not folder.is_dir():
+                raise ValueError("请在有效资料库中删除")
             stack.enter_context(vault_write_lock(folder))
         with db.connect() as conn:
-            _update(conn, vault, action, targets, rollback)
+            moved = _update(conn, vault, action, targets, rollback)
         rollback.pop_all()
+        return {"moved": moved, "records_only": len(targets) - moved}
 
 
-def _update(conn: sqlite3.Connection, vault: Path, action: str, targets: list[dict], rollback: ExitStack) -> None:
+def _update(conn: sqlite3.Connection, vault: Path, action: str, targets: list[dict], rollback: ExitStack) -> int:
+    moved = 0
     conn.execute("BEGIN IMMEDIATE")
     for target in targets:
         if not isinstance(target, dict) or not isinstance(target.get("id"), str):
@@ -121,7 +124,7 @@ def _update(conn: sqlite3.Connection, vault: Path, action: str, targets: list[di
                               for k in ("relative_path", "status", "content_hash", "attention_choice")):
             raise ValueError("文章已变化，请重新扫描")
         if action == "delete":
-            _trash(vault, row, rollback)
+            moved += _trash(vault, row, rollback)
             conn.execute("DELETE FROM articles WHERE id = ?", (row["id"],))
             continue
         if action == "restore":
@@ -134,3 +137,4 @@ def _update(conn: sqlite3.Connection, vault: Path, action: str, targets: list[di
         else:
             raise ValueError("文章状态不适用")
         conn.execute("UPDATE articles SET attention_choice = ? WHERE id = ?", (choice, row["id"]))
+    return moved
