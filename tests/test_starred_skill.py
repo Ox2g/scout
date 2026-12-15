@@ -138,3 +138,9 @@ guard let row = firstRow(labels),row.title.contains("知识库") else {
   print(labels);exit(1)
 }
 """)
+
+    def test_project_copy(self):
+        source = SCRIPT.parent.parent
+        installed = ROOT / ".agents/skills" / source.name
+        for path in (SCRIPT, source / "SKILL.md"):
+            self.assertEqual(path.read_bytes(), (installed / path.relative_to(source)).read_bytes())
