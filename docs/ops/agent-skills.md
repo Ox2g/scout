@@ -4,7 +4,7 @@
 
 ## 准备
 
-`scout-clip` 收录链接、写入中文概要与标签，并给出阅读建议。 `scout-tags` 用于新增、合并和维护标签，也能预览历史重分类的影响。`scout-wechat-batch` 把微信内置浏览器里已经点开的一批公众号文章恢复成链接清单，逐篇查重、抓正文并收录。[`scout-wechat-starred-urls`](../../skills/scout-wechat-starred-urls/SKILL.md) 在 iPhone Mirroring 中从微信星标列表首篇开始，横滚「浮窗」所在行，复制并核对 Mac 剪贴板中的完整链接，在文章内取消星标后返回处理新首篇。仅导出链接无需配置 Scout 资料库。
+`scout-clip` 收录链接、写入中文概要与标签，并给出阅读建议。 `scout-tags` 用于新增、合并和维护标签，也能预览历史重分类的影响。`scout-wechat-batch` 把微信内置浏览器里已经点开的一批公众号文章恢复成链接清单，逐篇查重、抓正文并收录。[`scout-wechat-starred-urls`](../../skills/scout-wechat-starred-urls/SKILL.md) 调用[本机 Swift 脚本](../../skills/scout-wechat-starred-urls/scripts/scout-starred.swift)，通过 Vision OCR 自动识别首篇，从 Mac 剪贴板取得完整链接后在文章内取消星标，按指定篇数循环。此技能无需配置 Scout 资料库。
 
 先在 Scout 的「资料库 → 配置 Vault…」选择 Obsidian 的 `Clippings`。安装命令在 Scout 源码根目录运行，Agent 会话也打开同一目录。系统需要 Python 3.11 或更新版本；运行 `python3 -m core.cli --help` 可以检查本地入口。
 
@@ -52,6 +52,16 @@ ditto -c -k --keepParent skills/scout-wechat-starred-urls runtime/skill-packages
 - 收录文章「用 scout-clip 收录这个链接：<文章链接>。给我中文概要、标签、阅读建议及保存路径。」
 - 维护标签「用 scout-tags 给历史文章预览‘AI 智能体’标签的补标范围，列出受影响的文章。」
 - 批量收录「用 scout-wechat-batch 把我在微信里刚打开的这批公众号文章全部收录。」
-- 星标导链接「用 scout-wechat-starred-urls 把微信星标列表里待处理的文章导出 URL 并取消星标。」
+- 星标导链接「用 scout-wechat-starred-urls 导出微信星标列表前 2 篇文章的 URL 并取消这两篇的星标。」
 
 微信或 X 的收录还依赖目标 Agent 能读取实际正文。技能已加载、浏览器可读取正文、保存到 Scout 资料库，应分别核对。
+
+## 无 LLM 运行微信星标脚本
+
+在 Mac 的 iPhone 镜像中打开微信星标列表。按[技能说明](../../skills/scout-wechat-starred-urls/SKILL.md)检查窗口尺寸、权限和通用剪贴板。从项目根目录直接执行以下命令会实际取消最多两篇星标。把 2 替换为本批篇数。
+
+```sh
+swift skills/scout-wechat-starred-urls/scripts/scout-starred.swift --count 2
+```
+
+脚本输出到标准输出。仅验证而不操作微信时，运行 `python3.12 -B -m unittest tests.test_starred_skill`，使用合成图片和模拟界面。

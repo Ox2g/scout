@@ -41,11 +41,7 @@ func rowAt(_ a: [Label], _ y: Int) -> Row? {
 }
 
 func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
-  // Vision 经常混淆英文大写 I 和小写 l。
-  func key(_ text: String) -> String {
-    normalized(text).replacingOccurrences(of: "al", with: "ai")
-  }
-  let target = key(title)
+  let target = normalized(title)
   guard target.count >= 3 else { return false }
   let parts = labels.sorted { $0.y < $1.y }
   var lines: [[Label]] = []
@@ -57,13 +53,27 @@ func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
     }
   }
   let text = lines.map { $0.sorted { $0.x < $1.x }.map(\.t).joined() }.joined()
-  return key(text).hasPrefix(target)
+  let actual = normalized(text)
+  if actual.hasPrefix(target) { return true }
+  // 列表标题可能截断。计算到正文各前缀的最小编辑距离，每五个字符允许一次增删改。
+  let n = target.count, limit = n / 5
+  let prefix = Array(actual.prefix(n + limit))
+  guard limit > 0, prefix.count >= n - limit else { return false }
+  var previous = Array(0...prefix.count)
+  for (i,c) in target.enumerated() {
+    var row = [i+1]
+    for (j,d) in prefix.enumerated() {
+      row.append(min(previous[j]+(c == d ? 0 : 1), row[j]+1, previous[j+1]+1))
+    }
+    previous = row
+  }
+  return previous.contains { $0 <= limit }
 }
 
 func photoMatches(_ title: String, _ a: [Label]) -> Bool {
   // 封面高度随图片比例变化，按候选标题首行重组，排除上方图片中的文字。
   a.contains { line in
-    (930...1220).contains(line.y)
+    (750...1250).contains(line.y)
       && titleMatches(title, a.filter { (line.y - 12...line.y + 90).contains($0.y) })
   }
 }
@@ -82,6 +92,36 @@ func valid(_ s: String) -> Bool {
       && ["__biz", "mid", "idx", "sn"].allSatisfy { key in
         u.queryItems?.contains { $0.name == key && !($0.value ?? "").isEmpty } == true
       })
+}
+
+final class URLFile {
+  private let file: FileHandle
+  private var keys = Set<String>()
+  private func key(_ url: String) throws -> String {
+    guard valid(url), let u = URLComponents(string:url) else { throw Halt("链接无效") }
+    if u.path != "/s" { return u.path }
+    return ["__biz","mid","idx"].map { name in
+      u.queryItems?.first { $0.name == name }?.value ?? ""
+    }.joined(separator:"|")
+  }
+
+  init(_ path: URL, prior: Int) throws {
+    let flags = O_RDWR | O_APPEND | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK
+    let fd = open(path.path, flags | (prior == 0 ? O_CREAT | O_EXCL : 0), 0o600)
+    guard fd >= 0 else { throw Halt("无法独占打开输出文件，请核对路径与续写参数") }
+    file = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+    let data = try file.readToEnd() ?? Data()
+    let lines = String(decoding:data,as:UTF8.self).components(separatedBy:"\n")
+    guard lines.count-1 == prior, lines.last == "" else { throw Halt("历史行数不匹配") }
+    for url in lines.dropLast() { keys.insert(try key(url)) }
+    guard keys.count == prior else { throw Halt("历史链接重复") }
+  }
+
+  func append(_ url:String) throws {
+    guard keys.insert(try key(url)).inserted else { throw Halt("重复文章，保留星标") }
+    try file.write(contentsOf:Data((url+"\n").utf8))
+    try file.synchronize()
+  }
 }
 
 protocol MirrorDriver {
@@ -110,8 +150,9 @@ func copyX(_ a: [Label]) -> Int? {
 
 func top(_ m: MirrorDriver) throws -> Row? {
   var previous = ""
-  for _ in 0...16 {
+  for attempt in 0...16 {
     let a = m.read()
+    if !isList(a) && attempt < 5 { m.wait(450); continue }
     guard isList(a) else { throw Halt("未返回星标列表") }
     if a.contains(where: { ["暂无星标", "暂无星标内容", "暂无星标文章"].contains($0.t) }) { return nil }
     if let row = firstRow(a) {
@@ -119,12 +160,24 @@ func top(_ m: MirrorDriver) throws -> Row? {
       if row.y != 282 || previous == row.title { return row }
       previous = row.title
     }
-    m.up()
+    if attempt < 3 {
+      m.tap(128,136)
+      m.wait(800)
+    } else { m.up() }
   }
   throw Halt("无法确认列表首篇")
 }
 
-func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
+func batch(_ count: Int, _ m: MirrorDriver, output: URLFile? = nil) throws -> Int {
+  func settled(_ ready: ([Label]) -> Bool) -> [Label] {
+    var a = m.read()
+    for _ in 0..<3 {
+      if ready(a) { break }
+      m.wait(550)
+      a = m.read()
+    }
+    return a
+  }
   var row = try top(m)
   var seen = Set<String>()
   var skipped = Set<String>()
@@ -135,7 +188,7 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     guard !skipped.contains(normalized(key)) else { throw Halt("已删除文章仍在首行") }
     m.tap(current.y == 425 ? 165 : 300, current.y)
     m.wait(1650)
-    let article = m.read()
+    let article = settled { matches(key,$0) }
     if !isList(article),
       article.contains(where: { $0.t == "该内容已被发布者删除" && abs($0.y - 477) < 30 && abs($0.x - 340) < 60 }),
       !article.contains(where: { (235...390).contains($0.y) })
@@ -153,21 +206,22 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
       menu(labels) && (photo || matches(key, labels))
     }
     m.tap(620, 194)
-    var a = m.read()
+    var a = settled(sameMenu)
     guard sameMenu(a) else { throw Halt("未确认当前文章已星标") }
     for _ in 0..<3 {
       if copyX(a) != nil { break }
       guard sameMenu(a), has(a, "浮窗", 1260, 1320) else { throw Halt("未找到工具行") }
       m.roll()
-      a = m.read()
+      m.wait(550)
+      a = settled { sameMenu($0) && copyX($0) != nil }
     }
-    guard let x = copyX(a), sameMenu(a),
-      let slot = [78, 183, 288, 392, 497, 602].first(where: { abs($0 - x) < 24 })
+    guard let x = copyX(a), sameMenu(a), (49...629).contains(x)
     else { throw Halt("未定位复制链接") }
+    let slot = [78,183,288,392,497,602].first { abs($0-x)<8 } ?? x
     let old = m.clip()
     m.tap(slot, 1225)
     var url = ""
-    for _ in 0..<20 {
+    for _ in 0..<38 {
       let value = m.clip()
       if value != old && valid(value) && !seen.contains(value) {
         url = value
@@ -177,22 +231,23 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     }
     guard !url.isEmpty else { throw Halt("未同步新的微信文章链接") }
     seen.insert(url)
+    try output?.append(url)
     m.emit("URL\t\(i+1)\t\(key)\t\(url)")
-    a = m.read()
+    a = settled { matches(key,$0) || (photo && menu($0)) }
     if photo && menu(a) {
       guard has(a, "取消", 1350, 1420) else { throw Halt("无法收起菜单") }
       m.tap(340, 1381)
-      a = m.read()
+      a = settled { matches(key,$0) }
     }
     guard matches(key, a) else { throw Halt("文章已变化") }
     if !menu(a) {
       guard !has(a, "取消", 1350, 1420) else { throw Halt("菜单状态异常") }
       m.tap(620, 194)
-      a = m.read()
+      a = settled(sameMenu)
     }
     guard sameMenu(a), m.clip() == url else { throw Halt("取消前校验失败") }
     m.tap(287, 1067)
-    let after = m.read()
+    let after = settled { matches(key,$0) }
     guard matches(key, after) else { throw Halt("取消后无法确认文章") }
     if has(after, "取消", 1350, 1420) { m.tap(340, 1381) }
     m.tap(49, 194)
@@ -208,6 +263,74 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
 func stop(_ message: String) -> Never {
   fputs("STOP " + message + "\n", stderr)
   exit(1)
+}
+
+func ocrFrame(_ image: CGImage) -> CGImage? {
+  if image.width == 680 && image.height == 1500 { return image }
+  guard image.width == 340, image.height == 750,
+    let ctx = CGContext(data: nil, width: 680, height: 1500, bitsPerComponent: 8,
+      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+  ctx.interpolationQuality = .high
+  ctx.draw(image, in: CGRect(x: 0, y: 0, width: 680, height: 1500))
+  return ctx.makeImage()
+}
+
+// 单倍镜像中链条的二值轮廓。中心相对菜单槽位有半个图标以内的偏移。
+let chainMask: [[Bool]] = {
+  var mask = Array(repeating: Array(repeating: false, count: 27), count: 27)
+  let rows = ["18-20","16-21","15-16 22","14-15 22","13-14 22","12-13 22",
+    "12 20-21","11-12 19-20","11-12 16 18","12 16","7-8 12 16","6-7 16",
+    "5-6 15-16","5-6 14-15","5-6 13-14","5-6 12-13","6 11-12","6-11","8-9"]
+  for (i,row) in rows.enumerated() {
+    for span in row.split(separator: " ") {
+      let ends = span.split(separator: "-").compactMap { Int($0) }
+      for x in ends.first!...ends.last! { mask[i+4][x] = true }
+    }
+  }
+  return mask
+}()
+
+func chainSlot(_ dark: (Int,Int) -> Bool) -> Int? {
+  var best = 46, center: Int?
+  search: for candidate in 25...314 {
+    var errors = 0
+    for y in 0..<27 {
+      for x in 0..<27 where dark(candidate+x-13,600+y) != chainMask[y][x] {
+        errors += 1
+        if errors > 45 { continue search }
+      }
+    }
+    if let center, abs(candidate-center)>4 { return nil }
+    if errors < best { best = errors; center = candidate }
+  }
+  return center.map { $0*2 }
+}
+
+func miniMenu(_ image: CGImage, _ labels: [Label]) -> [Label] {
+  var out = labels.filter { !($0.y > 1100 && normalized($0.t) == "已星标") }
+  guard has(labels,"取消",1350,1420) || labels.contains(where: { abs($0.y-1131)<15 })
+  else { return out }
+  let bitmap = NSBitmapImageRep(cgImage: image)
+  func color(_ x:Int, _ y:Int) -> NSColor? {
+    bitmap.colorAt(x:x,y:y)?.usingColorSpace(.deviceRGB)
+  }
+  // 检查蓝色实心区域，空心星标不能通过。
+  let blue = (141...146).flatMap { x in (531...536).compactMap { color(x,$0) } }
+    .filter { $0.blueComponent > 0.78 && $0.redComponent < 0.53 && $0.greenComponent > 0.48 }
+  guard blue.count >= 30 else { return out }
+  out.append(Label(x:287,y:1131,t:"已星标"))
+  out.removeAll { (1260...1320).contains($0.y) && $0.t.contains("复制链接") }
+  let pixels = (600...626).map { y in (0..<340).map { x in
+    (color(x,y)?.redComponent ?? 1) < 0.65
+  }}
+  if let x = chainSlot({ pixels[$1-600][$0] }) {
+    out.append(Label(x:x,y:1292,t:"复制链接"))
+  } else if labels.contains(where: { $0.x<115 && abs($0.y-1292)<20 &&
+      ["浮窗","浮室","深室"].contains($0.t) }) {
+    out.append(Label(x:78,y:1292,t:"浮窗"))
+  }
+  return out
 }
 
 func recognize(_ image: CGImage) -> [Label] {
@@ -255,6 +378,17 @@ func keyboardReady(_ seconds: Double, _ flags: CGEventFlags) -> Bool {
     && flags.intersection([
       .maskCommand, .maskAlternate, .maskShift, .maskControl, .maskSecondaryFn,
     ]).isEmpty
+}
+
+func visibleTarget(_ windows:[[String:Any]], _ point:CGPoint, _ pid:Int32, _ display:CGRect) -> Bool {
+  for w in windows {
+    guard let b = w[kCGWindowBounds as String] as? NSDictionary,
+      let r = CGRect(dictionaryRepresentation:b), r.contains(point) else { continue }
+    if w[kCGWindowOwnerName as String] as? String == "Dock" && r == display { continue }
+    if (w[kCGWindowLayer as String] as? Int ?? 0) >= 1000 { continue }
+    return w[kCGWindowOwnerPID as String] as? Int32 == pid
+  }
+  return false
 }
 
 final class MacMirror: MirrorDriver, FocusControl {
@@ -377,16 +511,22 @@ final class MacMirror: MirrorDriver, FocusControl {
     } catch { stop("无法截图") }
     let image = NSImage(contentsOf: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
     try? FileManager.default.removeItem(at: path)
-    guard p.terminationStatus == 0, let image, image.width == 680, image.height == 1500 else {
-      stop("需要 680 × 1500 镜像截图")
+    guard p.terminationStatus == 0, let image, let frame = ocrFrame(image) else {
+      stop("需要 340 × 750 或 680 × 1500 镜像截图")
     }
-    return recognize(image)
+    let labels = recognize(frame)
+    return image.width == 340 ? miniMenu(image, labels) : labels
   }
   func pos(_ x: Int, _ y: Int) -> CGPoint {
     CGPoint(x: r.minX + CGFloat(x) / 2, y: r.minY + CGFloat(y) / 2)
   }
   func mouse(_ type: CGEventType, _ x: Int, _ y: Int) throws {
-    if type != .leftMouseUp { try guardWin() }
+    if type != .leftMouseUp {
+      try guardWin()
+      let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly,0) as? [[String:Any]] ?? []
+      guard visibleTarget(windows,pos(x,y),app.processIdentifier,CGDisplayBounds(CGMainDisplayID()))
+      else { throw Halt("目标被遮挡") }
+    }
     CGEvent(
       mouseEventSource: nil, mouseType: type, mouseCursorPosition: pos(x, y), mouseButton: .left)!
       .post(tap: .cghidEventTap)
@@ -460,12 +600,17 @@ final class MacMirror: MirrorDriver, FocusControl {
 }
 
 #if !TESTING
-  guard let requested = countArg(Array(CommandLine.arguments.dropFirst())) else {
+  let args = Array(CommandLine.arguments.dropFirst())
+  guard let requested = countArg(Array(args.prefix(2))),
+    args.count == 2 || (args.count == 6 && args[2] == "--output" && args[4] == "--prior"
+      && (Int(args[5]) ?? -1) >= 0) else {
     stop("Usage: swift scout-starred.swift --count N (正整数，成功取链后取消星标)")
   }
   let mirror = MacMirror()
   do {
-    let done = try batch(requested, mirror)
+    let output = args.count == 6 ? try URLFile(URL(fileURLWithPath:args[3]),prior:Int(args[5])!) : nil
+    let done = try batch(requested, mirror, output:output)
     mirror.emit("DONE\t\(done)/\(requested)")
   } catch let halt as Halt { stop(halt.reason) }
+    catch { stop("无法读取或同步输出文件") }
 #endif
