@@ -1,6 +1,55 @@
 import AppKit
+import ImageIO
 import ScoutCore
 import SwiftUI
+
+enum ReadingImage {
+    static func thumbnail(_ url: URL, limit: Int) async -> NSImage? {
+        guard !Task.isCancelled else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: limit
+        ]
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+            return NSImage(cgImage: image, size: .zero)
+        }
+        // Keep AppKit's support for vector formats such as SVG.
+        return NSImage(contentsOf: url)
+    }
+}
+
+private struct LocalReadingImage<Fallback: View>: View {
+    let url: URL
+    let isSummary: Bool
+    @ViewBuilder let fallback: () -> Fallback
+    @State private var image: NSImage?
+    @State private var loading = true
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: isSummary ? 220 : 420)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else if loading {
+                ProgressView().controlSize(.small)
+            } else {
+                fallback()
+            }
+        }
+        .task {
+            let result = await ReadingImage.thumbnail(url, limit: isSummary ? 1200 : 2560)
+            guard !Task.isCancelled else { return }
+            image = result
+            loading = false
+        }
+    }
+}
 
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
@@ -64,25 +113,12 @@ struct MarkdownBlockView: View {
             }
 
         case let .localImage(res):
-            if let url = res.resolvedURL, let nsImage = NSImage(contentsOf: url) {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: isSummary ? 220 : 420)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else if isSummary {
-                imageReference("本地图片暂不可用")
+            if let url = res.resolvedURL {
+                LocalReadingImage(url: url, isSummary: isSummary) {
+                    localFallback(res)
+                }.id(url)
             } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "photo.badge.exclamationmark")
-                        .foregroundStyle(.orange)
-                    Text(res.errorMessage ?? "无法定位本地图片：\(res.rawTarget)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(10)
-                .background(Color.orange.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                localFallback(res)
             }
 
         case let .remoteImage(_, alt, urlString):
@@ -113,6 +149,24 @@ struct MarkdownBlockView: View {
             } else {
                 remoteImageFallback(alt: alt, urlString: urlString)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func localFallback(_ res: LocalImageResolution) -> some View {
+        if isSummary {
+            imageReference("本地图片暂不可用")
+        } else {
+            HStack(spacing: 8) {
+                Image(systemName: "photo.badge.exclamationmark")
+                    .foregroundStyle(.orange)
+                Text(res.errorMessage ?? "无法定位本地图片：\(res.rawTarget)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .background(Color.orange.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
         }
     }
 

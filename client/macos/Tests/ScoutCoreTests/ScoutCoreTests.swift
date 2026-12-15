@@ -1,9 +1,25 @@
 import Foundation
+import AppKit
 import XCTest
 @testable import ScoutCore
 @testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
+    func testReadingImageDownsamplesAndHandlesMissingFiles() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("large.png")
+        let missing = await ReadingImage.thumbnail(url, limit: 120)
+        XCTAssertNil(missing)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1800,
+            pixelsHigh: 900, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+        let thumb = await ReadingImage.thumbnail(url, limit: 120)
+        XCTAssertEqual(thumb?.size.width, 120)
+        XCTAssertEqual(thumb?.size.height, 60)
+    }
+
     func testHoverWaitsBrieflyAndCancelsWhenPointerLeaves() async throws {
         let clock = ContinuousClock()
         let start = clock.now
