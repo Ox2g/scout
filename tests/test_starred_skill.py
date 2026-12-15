@@ -144,3 +144,31 @@ guard let row = firstRow(labels),row.title.contains("知识库") else {
         installed = ROOT / ".agents/skills" / source.name
         for path in (SCRIPT, source / "SKILL.md"):
             self.assertEqual(path.read_bytes(), (installed / path.relative_to(source)).read_bytes())
+
+    def test_focus(self):
+        self.swift(r"""
+final class Fake: FocusControl {
+  var events:[String] = []
+  var idle = false, mirror = false, already = false, restored = true
+  func ready() -> Bool {events.append("idle");defer{idle = true};return idle}
+  func pause(){ events.append("pause") }
+  func acquire() throws -> Bool {events.append("activate");mirror = true;return !already}
+  func release() -> Bool {
+    events.append(mirror ? "return" : "respect-switch")
+    return restored
+  }
+}
+let f = Fake()
+try! withFocus(f){f.events.append("tap")}
+precondition(f.events == ["idle","pause","idle","activate","tap","return"])
+f.already = true
+try! withFocus(f){f.events.append("roll")}
+precondition(f.events.last == "roll")
+f.already = false
+do {try withFocus(f){throw Halt("changed")};fatalError()}catch{}
+precondition(f.events.last == "return")
+try! withFocus(f){f.mirror = false}
+precondition(f.events.last == "respect-switch")
+f.restored = false
+do {try withFocus(f){};fatalError()}catch{}
+""")

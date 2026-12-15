@@ -188,6 +188,27 @@ func recognize(_ image: CGImage) -> [Label] {
   }
 }
 
+protocol FocusControl: AnyObject {
+  func ready() -> Bool
+  func pause()
+  func acquire() throws -> Bool
+  func release() -> Bool
+}
+
+func withFocus(_ focus: FocusControl, _ action: () throws -> Void) throws {
+  for _ in 0..<300 {
+    guard focus.ready() else {
+      focus.pause()
+      continue
+    }
+    let borrowed = try focus.acquire()
+    let result = Result { try action() }
+    if borrowed && !focus.release() { throw Halt("未能确认原窗口焦点已恢复") }
+    return try result.get()
+  }
+  throw Halt("等待键盘空闲超时")
+}
+
 final class MacMirror: MirrorDriver {
   let app: NSRunningApplication
   var r = CGRect.zero
