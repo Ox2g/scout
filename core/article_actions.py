@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from core.db import ScoutDatabase
+from core.trash import remember
 from core.writer import vault_write_lock
 
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg", ".bmp", ".heic", ".tiff"}
@@ -64,7 +65,7 @@ def _verify_article(path: Path, expected: str) -> None:
         raise ValueError("文章已修改，请重新扫描")
 
 
-def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> bool:
+def _trash(conn: sqlite3.Connection, vault: Path, row: sqlite3.Row, rollback: ExitStack) -> bool:
     relative = row["relative_path"]
     if row["status"] == "pending_retry" and relative == f"pending://{row['id']}":
         return False
@@ -95,6 +96,8 @@ def _trash(vault: Path, row: sqlite3.Row, rollback: ExitStack) -> bool:
             _verify_article(destination, row["content_hash"])
     if os.path.lexists(article):
         raise ValueError("文章已重新出现，请重新扫描")
+    if files or images:
+        remember(conn, vault, batch, row, files + images)
     return bool(files or images)
 
 
@@ -124,7 +127,7 @@ def _update(conn: sqlite3.Connection, vault: Path, action: str, targets: list[di
                               for k in ("relative_path", "status", "content_hash", "attention_choice")):
             raise ValueError("文章已变化，请重新扫描")
         if action == "delete":
-            moved += _trash(vault, row, rollback)
+            moved += _trash(conn, vault, row, rollback)
             conn.execute("DELETE FROM articles WHERE id = ?", (row["id"],))
             continue
         if action == "restore":

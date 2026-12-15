@@ -15,6 +15,36 @@ from core.writer import ClippingWriter
 
 
 class ArticleActions(unittest.TestCase):
+    def trash_action(self, action, ids):
+        args = ["--vault", str(self.vault), "--db", str(self.db.db_path),
+                "--log-dir", str(self.root / "logs"), "trash", action]
+        out = io.StringIO()
+        with patch("sys.stdin", io.StringIO(json.dumps(ids))), redirect_stdout(out):
+            code = main(args)
+        return code, json.loads(out.getvalue())
+
+    def test_trash_restores_files_and_index_without_overwrite(self):
+        before = self.rows()
+        image = self.folder / "_resources" / self.file.stem / "a.png"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"image")
+        self.assertEqual(self.act("delete", *before), 0)
+        code, entries = self.trash_action("list", [])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["count"], 2)
+        ids = [entries[0]["id"]]
+        image.write_bytes(b"new")
+        self.assertNotEqual(self.trash_action("recover", ids)[0], 0)
+        self.assertFalse(self.file.exists())
+        self.assertEqual(image.read_bytes(), b"new")
+        image.unlink()
+        self.assertEqual(self.trash_action("recover", ids)[0], 0)
+        self.assertEqual(self.file.read_text(), self.original)
+        self.assertEqual(image.read_bytes(), b"image")
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.trash_action("list", []), (0, []))
+
     def test_mixed_delete_counts_and_rolls_back_stale_batch(self):
         ClippingWriter(self.db, self.vault).record_pending_retry("https://example.org", "blocked")
         rows = self.rows()
