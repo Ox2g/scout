@@ -70,7 +70,7 @@ func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
 func photoMatches(_ title: String, _ a: [Label]) -> Bool {
   // 封面高度随图片比例变化，按候选标题首行重组，排除上方图片中的文字。
   a.contains { line in
-    (930...1220).contains(line.y)
+    (750...1250).contains(line.y)
       && titleMatches(title, a.filter { (line.y - 12...line.y + 90).contains($0.y) })
   }
 }
