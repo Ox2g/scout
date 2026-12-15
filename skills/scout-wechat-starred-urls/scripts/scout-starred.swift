@@ -139,3 +139,141 @@ func batch(_ count:Int, _ m:MirrorDriver) throws -> Int {
   }
   return count
 }
+
+func stop(_ message:String) -> Never {
+  fputs("STOP " + message + "\n",stderr)
+  exit(1)
+}
+
+func recognize(_ image:CGImage) -> [Label] {
+  let req = VNRecognizeTextRequest()
+  req.recognitionLanguages = ["zh-Hans", "en-US"]
+  req.recognitionLevel = .accurate
+  req.usesLanguageCorrection = false
+  do {try VNImageRequestHandler(cgImage:image).perform([req])} catch {stop("本机 OCR 失败")}
+  return (req.results ?? []).compactMap { o in
+    guard let t = o.topCandidates(1).first?.string else { return nil }
+    return Label(x: Int(o.boundingBox.midX * 680), y: Int((1 - o.boundingBox.midY) * 1500), t: t)
+  }
+}
+
+final class MacMirror: MirrorDriver {
+  let app:NSRunningApplication
+  var r = CGRect.zero
+  var id = 0
+  init() {
+    guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {stop("需要辅助功能和屏幕录制权限")}
+    guard let running = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.ScreenContinuity").first,
+        let bundle = running.bundleURL else {stop("请先打开 iPhone 镜像的微信星标列表")}
+    app = running
+    let cfg = NSWorkspace.OpenConfiguration()
+    cfg.activates = true
+    NSWorkspace.shared.openApplication(at:bundle,configuration:cfg){ _,_ in }
+    RunLoop.main.run(until:Date().addingTimeInterval(0.8))
+    (r,id) = window()
+    guardWin()
+  }
+  func window() -> (CGRect,Int) {
+    let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly,kCGNullWindowID) as? [[String:Any]] ?? []
+    for w in windows where (w[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier {
+      if let bounds = w[kCGWindowBounds as String] as? NSDictionary,
+          let rect = CGRect(dictionaryRepresentation:bounds),rect.width==340,rect.height==750,
+          let number = w[kCGWindowNumber as String] as? Int {return (rect,number)}
+    }
+    stop("未找到 340 × 750 点的镜像窗口")
+  }
+  func guardWin(){guard app.isActive,window() == (r,id) else {stop("镜像窗口变化或失焦")}}
+  func wait(_ ms:Int){usleep(useconds_t(ms*1000))}
+  func read()->[Label] {
+    guardWin()
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".png")
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+    p.arguments = ["-x","-o","-l\(id)",path.path]
+    do {try p.run(); p.waitUntilExit()} catch {stop("无法截图")}
+    let image = NSImage(contentsOf:path)?.cgImage(forProposedRect:nil,context:nil,hints:nil)
+    try? FileManager.default.removeItem(at:path)
+    guard p.terminationStatus == 0, let image, image.width == 680,image.height == 1500 else {stop("需要 680 × 1500 镜像截图")}
+    return recognize(image)
+  }
+func pos(_ x: Int, _ y: Int) -> CGPoint {
+  CGPoint(x: r.minX + CGFloat(x) / 2, y: r.minY + CGFloat(y) / 2)
+}
+func mouse(_ type: CGEventType, _ x: Int, _ y: Int) {
+  if type != .leftMouseUp {guardWin()}
+  CGEvent(
+    mouseEventSource: nil, mouseType: type, mouseCursorPosition: pos(x, y), mouseButton: .left)!
+    .post(tap: .cghidEventTap)
+}
+func tap(_ x: Int, _ y: Int) {
+  mouse(.mouseMoved, x, y)
+  wait(90)
+  mouse(.leftMouseDown, x, y)
+  wait(65)
+  mouse(.leftMouseUp, x, y)
+  wait(850)
+}
+func roll() {
+  mouse(.mouseMoved, 340, 1225)
+  wait(180)
+  let ds: [Int32] = [
+    1, 3, 3, 1, 4, 1, 5, 6, 7, 8, 10, 10, 12, 12, 12, 11, 10, 9, 8, 7, 6, 6, 5, 4, 2, 2, 0,
+  ]
+  for (i, d) in ds.enumerated() {
+    guardWin()
+    let e = CGEvent(
+      scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -d, wheel3: 0)!
+    e.location = pos(340, 1225)
+    e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+    e.setIntegerValueField(
+      .scrollWheelEventScrollPhase, value: i == 0 ? 1 : i == ds.count - 1 ? 4 : 2)
+    e.post(tap: .cghidEventTap)
+    wait(5)
+  }
+  wait(1200)
+}
+func up(){
+    mouse(.mouseMoved, 340, 740)
+    wait(180)
+    for i in 0...60 {
+      guardWin()
+      let e = CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: i == 60 ? 0 : 65,
+        wheel2: 0, wheel3: 0)!
+      e.location = pos(340, 740)
+      e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+      e.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : i == 60 ? 4 : 2)
+      e.post(tap: .cghidEventTap)
+      wait(6)
+    }
+    wait(950)
+
+}
+func clip() -> String {
+  let p = Process()
+  let pipe = Pipe()
+  p.executableURL = URL(fileURLWithPath: "/usr/bin/pbpaste")
+  p.standardOutput = pipe
+  do {try p.run()} catch {stop("无法读取剪贴板")}
+  let data = pipe.fileHandleForReading.readDataToEndOfFile()
+  p.waitUntilExit()
+  guard p.terminationStatus == 0 else {stop("剪贴板读取失败")}
+  return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+func emit(_ text:String){
+  do {try FileHandle.standardOutput.write(contentsOf:Data((text+"\n").utf8))}
+  catch {stop("无法输出结果")}
+}
+}
+
+#if !TESTING
+guard let requested = countArg(Array(CommandLine.arguments.dropFirst())) else {
+  stop("Usage: swift scout-starred.swift --count N (正整数，成功取链后取消星标)")
+}
+let mirror = MacMirror()
+do {
+  let done = try batch(requested,mirror)
+  mirror.emit("DONE\t\(done)/\(requested)")
+} catch let halt as Halt {stop(halt.reason)}
+#endif

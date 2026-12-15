@@ -105,3 +105,29 @@ for cause in ["old","wrong","lost","stuck","empty"] {
   precondition(m.stars == (cause == "stuck" ? 1 : 0))
 }
 """)
+
+    def test_no_count_no_actions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = subprocess.run(
+                ["swift", "-module-cache-path", temp, str(SCRIPT), "--count", "0"],
+                capture_output=True, text=True,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--count", result.stdout + result.stderr)
+
+    def test_vision(self):
+        self.swift(r"""
+let image = NSImage(size:NSSize(width:680,height:1500))
+image.lockFocus()
+NSColor.white.setFill()
+NSRect(x:0,y:0,width:680,height:1500).fill()
+for (x,y,t) in [(45,194,"星标"),(45,296,"超过一周未看"),(140,370,"如何构建一个知识库"),(140,400,"技术公众号")] {
+  (t as NSString).draw(at:NSPoint(x:x,y:1500-y-14),withAttributes:[
+      .font:NSFont.systemFont(ofSize:22),.foregroundColor:NSColor.black])
+}
+image.unlockFocus()
+let labels = recognize(image.cgImage(forProposedRect:nil,context:nil,hints:nil)!)
+guard let row = firstRow(labels),row.title.contains("知识库") else {
+  print(labels);exit(1)
+}
+""")
