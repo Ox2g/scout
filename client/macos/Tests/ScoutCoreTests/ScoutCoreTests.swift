@@ -4,6 +4,21 @@ import XCTest
 @testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
+    func testHoverWaitsBrieflyAndCancelsWhenPointerLeaves() async throws {
+        let clock = ContinuousClock()
+        let start = clock.now
+        try await ArticleSummaryHover.waitForPointer(entering: true)
+        let elapsed = start.duration(to: clock.now)
+        XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(100))
+        XCTAssertLessThan(elapsed, .milliseconds(300))
+        let leaving = Task { try await ArticleSummaryHover.waitForPointer(entering: false) }
+        leaving.cancel()
+        do {
+            try await leaving.value
+            XCTFail("移入预览后应取消关闭")
+        } catch is CancellationError {}
+    }
+
     @MainActor
     func testSelectionDoesNotInvalidateArticleList() throws {
         let dir = try makeTempDir()

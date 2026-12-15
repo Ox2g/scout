@@ -2,6 +2,10 @@ import ScoutCore
 import SwiftUI
 
 struct ArticleSummaryHover: ViewModifier {
+    nonisolated static func waitForPointer(entering: Bool) async throws {
+        try await Task.sleep(for: .milliseconds(entering ? 150 : 180))
+    }
+
     let article: ArticleRecord
     let vaultRoot: URL
     @ObservedObject var vm: AppViewModel
@@ -28,7 +32,7 @@ struct ArticleSummaryHover: ViewModifier {
                 guard shouldShow != showsPreview else { return }
                 // Delay entry when moving between rows and allow crossing into the card.
                 do {
-                    try await Task.sleep(for: .milliseconds(shouldShow ? 450 : 180))
+                    try await Self.waitForPointer(entering: shouldShow)
                 } catch {
                     return
                 }
@@ -49,20 +53,23 @@ struct ArticleSummaryHover: ViewModifier {
 }
 
 private struct SummaryPreview: View {
+    @State private var contentHeight: CGFloat = 400
     let article: ArticleRecord
     let vaultRoot: URL
 
     var body: some View {
-        let content = SummaryContent(summary: article.summary, article: article, vaultRoot: vaultRoot)
         VStack(alignment: .leading, spacing: 8) {
             Text("概要预览")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            ViewThatFits(in: .vertical) {
-                content.fixedSize(horizontal: false, vertical: true)
-                ScrollView { content }
+            ScrollView {
+                SummaryContent(summary: article.summary, article: article, vaultRoot: vaultRoot)
+                    .onGeometryChange(for: CGFloat.self) { min(400, ceil($0.size.height)) } action: {
+                        contentHeight = $0
+                    }
             }
-            .frame(maxHeight: 400, alignment: .topLeading)
+            .frame(height: contentHeight)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(14)
         .frame(width: 420, alignment: .leading)
