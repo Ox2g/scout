@@ -74,6 +74,8 @@ precondition(chainSlot {_,_ in false} == nil)
 
     def test_recognition(self):
         self.swift(r"""
+precondition(matches("技术预测：从智能体的 Harness（写取）⋯..",[Label(x:325,y:283,t:"技术预测：从智能体的 Harness（驾驭）工程")]))
+precondition(!matches("技术预测：从智能体的 Harness（写取）",[Label(x:325,y:283,t:"技术预测：从智能体的 Harness（驾驭）工程")]))
 let articleHeading = [Label(x:330,y:280,t:"阿里巴巴 & 蚂蚁 LoongSuite GenAI 可观测语义规范")]
 precondition(matches("阿里巴巴 & 蚂蚊 LoongSuite GenAI 可…",articleHeading))
 precondition(!matches("阿里巴巴 & 蚂蚊 LongSuite GenAI 可…",articleHeading))

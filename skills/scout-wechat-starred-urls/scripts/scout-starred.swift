@@ -64,6 +64,10 @@ func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
   // 低分辨率列表中长标题允许一个非数字字符误读。
   guard target.count >= 13, actual.count >= target.count else { return false }
   let diff = zip(target,actual).filter { $0 != $1 }
+  if title.hasSuffix("…") || title.hasSuffix("..") || title.hasSuffix("⋯") {
+    if target.count >= 17 && target.dropLast(2) == actual.prefix(target.count-2)
+        && diff.allSatisfy({ !$0.0.isNumber && !$0.1.isNumber }) { return true }
+  }
   return diff.count == 1 && !diff[0].0.isNumber && !diff[0].1.isNumber
 }
 
