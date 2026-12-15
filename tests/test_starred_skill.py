@@ -61,9 +61,17 @@ final class Replay: MirrorDriver {
     let header = Label(x:73,y:194,t:"星标")
     if state == "jump" { return [header] }
     if state == "list" {
+      if failure == "deleted" && article > 0 {
+        return [header,Label(x:174,y:313,t:"该内容已被发布者删除"),
+          Label(x:115,y:753,t:"超过一周未看"), Label(x:300,y:830,t:"文章标题\(article)…"),
+          Label(x:195,y:856,t:"公众号")]
+      }
       if failure == "empty" { return [header, Label(x:330,y:700,t:"暂无星标")] }
       return [header,Label(x:110,y:296,t:"超过一周未看"),
         Label(x:300,y:370,t:"文章标题\(article)…"),Label(x:180,y:400,t:"公众号")]
+    }
+    if failure == "deleted" && article == 0 {
+      return [Label(x:49,y:195,t:"<"),Label(x:337,y:477,t:"该内容已被发布者删除")]
     }
     let title = Label(x:280,y:failure == "photo" ? 1150 : 280,t: failure == "wrong" ? "另一篇文章" : "文章标题\(article)全文")
     if state == "article" {return [title]}
@@ -72,7 +80,7 @@ final class Replay: MirrorDriver {
   }
   func tap(_ x:Int,_ y:Int) {
     switch (x,y) {
-    case (300,370): state = "article"
+    case (300,370),(300,830): state = "article"
     case (620,194): state = "menu"
     case (392,1225): copies += 1; state = "article"
     case (287,1067):
@@ -98,6 +106,11 @@ for n in 1...12 {
   let done = try! batch(n,m)
   precondition(done == n && m.stars == n && m.scrolls == n && m.copies == n)
 }
+let deleted = Replay()
+deleted.failure = "deleted"
+let copied = try! batch(1,deleted)
+precondition(copied == 1 && deleted.copies == 1 && deleted.stars == 1 && deleted.article == 2)
+precondition(deleted.output.first?.hasPrefix("SKIP") == true)
 let photo = Replay()
 photo.failure = "photo"
 let count = try! batch(2,photo)

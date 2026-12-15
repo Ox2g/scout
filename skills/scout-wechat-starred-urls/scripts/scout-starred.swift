@@ -19,8 +19,19 @@ func isList(_ a: [Label]) -> Bool {
 
 func firstRow(_ a: [Label]) -> Row? {
   guard isList(a) else { return nil }
+  if a.contains(where: { $0.x < 180 && $0.t.contains("超过一周") && abs($0.y - 753) < 18 }) {
+    if a.contains(where: { $0.t == "该内容已被发布者删除" && abs($0.y - 313) < 18 }) {
+      return rowAt(a, 830)
+    }
+    guard let card = a.first(where: { $0.x < 320 && abs($0.y - 631) < 14 }),
+      normalized(card.t).count >= 3 else { return nil }
+    return Row(title: card.t, y: 425)
+  }
   let grouped = a.contains { $0.x < 180 && $0.t.contains("超过一周") && abs($0.y - 296) < 20 }
-  let y = grouped ? 370 : 282
+  return rowAt(a, grouped ? 370 : 282)
+}
+
+func rowAt(_ a: [Label], _ y: Int) -> Row? {
   let title = a.filter { $0.x >= 138 && abs($0.y - y) <= 14 }
     .sorted { $0.x < $1.x }.map(\.t).joined()
   guard normalized(title).count >= 3,
@@ -97,7 +108,7 @@ func top(_ m: MirrorDriver) throws -> Row? {
     if a.contains(where: { ["暂无星标", "暂无星标内容", "暂无星标文章"].contains($0.t) }) { return nil }
     if let row = firstRow(a) {
       // 无分组时先向上滚动，首行稳定后才认为已经到顶。
-      if row.y == 370 || previous == row.title { return row }
+      if row.y != 282 || previous == row.title { return row }
       previous = row.title
     }
     m.up()
@@ -108,12 +119,25 @@ func top(_ m: MirrorDriver) throws -> Row? {
 func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
   var row = try top(m)
   var seen = Set<String>()
-  for i in 0..<count {
+  var skipped = Set<String>()
+  var i = 0
+  while i < count {
     guard let current = row else { return i }
     let key = current.title
-    m.tap(300, current.y)
+    guard !skipped.contains(normalized(key)) else { throw Halt("已删除文章仍在首行") }
+    m.tap(current.y == 425 ? 165 : 300, current.y)
     m.wait(1650)
     let article = m.read()
+    if !isList(article),
+      article.contains(where: { $0.t == "该内容已被发布者删除" && abs($0.y - 477) < 30 && abs($0.x - 340) < 60 }),
+      !article.contains(where: { (235...390).contains($0.y) })
+    {
+      m.tap(49, 194)
+      skipped.insert(normalized(key))
+      m.emit("SKIP\t删除\t\(key)")
+      row = try top(m)
+      continue
+    }
     guard matches(key, article) else { throw Halt("文章标题不符") }
     // 图文标题会被底部菜单遮挡，只在菜单收起时验证。
     let photo = titleMatches(key, article.filter { (1120...1180).contains($0.y) })
@@ -167,6 +191,7 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     row = try top(m)
     guard normalized(row?.title ?? "") != normalized(key) else { throw Halt("首篇未变化，取消未确认") }
     m.emit("REMOVED\t\(i+1)")
+    i += 1
   }
   return count
 }
