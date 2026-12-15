@@ -38,6 +38,9 @@ for offset in -10...10 {
         precondition(!matches(first.title,[Label(x:300,y:281,t:"AI Agent 测评结果")]))
     }
 }
+let photo = [Label(x:280,y:1154,t:"GitHub 17.8k Star"),Label(x:470,y:1151,t:"Al 秒懂设计风格")]
+precondition(matches("GitHub 17.8k StarAI秒懂设计风格",photo))
+precondition(!matches("无关标题",[Label(x:200,y:710,t:"无关标题")]))
 precondition(firstRow([header,group]) == nil)
 precondition(firstRow([header,group,Label(x:300,y:482,t:"不能跳过首篇")]) == nil)
 precondition(valid("https://mp.weixin.qq.com/s/abc123?scene=334"))
@@ -62,10 +65,10 @@ final class Replay: MirrorDriver {
       return [header,Label(x:110,y:296,t:"超过一周未看"),
         Label(x:300,y:370,t:"文章标题\(article)…"),Label(x:180,y:400,t:"公众号")]
     }
-    let title = Label(x:280,y:280,t: failure == "wrong" ? "另一篇文章" : "文章标题\(article)全文")
+    let title = Label(x:280,y:failure == "photo" ? 1150 : 280,t: failure == "wrong" ? "另一篇文章" : "文章标题\(article)全文")
     if state == "article" {return [title]}
     let star = Label(x:287,y:1131,t:failure == "lost" && copies > 0 ? "星标" : "已星标")
-    return [title,star,state == "menu" ? Label(x:78,y:1292,t:"浮窗") : Label(x:391,y:1292,t:"复制链接")]
+    return (failure == "photo" ? [] : [title]) + [star,state == "menu" ? Label(x:78,y:1292,t:"浮窗") : Label(x:391,y:1292,t:"复制链接")]
   }
   func tap(_ x:Int,_ y:Int) {
     switch (x,y) {
@@ -95,6 +98,10 @@ for n in 1...12 {
   let done = try! batch(n,m)
   precondition(done == n && m.stars == n && m.scrolls == n && m.copies == n)
 }
+let photo = Replay()
+photo.failure = "photo"
+let count = try! batch(2,photo)
+precondition(count == 2 && photo.stars == 2)
 for cause in ["old","wrong","lost","stuck","empty"] {
   let m = Replay()
   m.failure = cause

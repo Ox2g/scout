@@ -29,14 +29,29 @@ func firstRow(_ a: [Label]) -> Row? {
   return Row(title: title, y: y)
 }
 
-func matches(_ title: String, _ a: [Label]) -> Bool {
-  let parts = a.filter { (235...1200).contains($0.y) }.sorted {
-    $0.y == $1.y ? $0.x < $1.x : $0.y < $1.y
+func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
+  // Vision 经常混淆英文大写 I 和小写 l。
+  func key(_ text: String) -> String {
+    normalized(text).replacingOccurrences(of: "al", with: "ai")
   }
-  let key = normalized(title)
-  return key.count >= 3
-    && (parts.contains { normalized($0.t).hasPrefix(key) }
-      || normalized(parts.map(\.t).joined()).hasPrefix(key))
+  let target = key(title)
+  guard target.count >= 3 else { return false }
+  let parts = labels.sorted { $0.y < $1.y }
+  var lines: [[Label]] = []
+  for part in parts {
+    if let anchor = lines.last?.first, part.y - anchor.y <= 12 {
+      lines[lines.count - 1].append(part)
+    } else {
+      lines.append([part])
+    }
+  }
+  let text = lines.map { $0.sorted { $0.x < $1.x }.map(\.t).joined() }.joined()
+  return key(text).hasPrefix(target)
+}
+
+func matches(_ title: String, _ a: [Label]) -> Bool {
+  titleMatches(title, a.filter { (235...520).contains($0.y) })
+    || titleMatches(title, a.filter { (1120...1180).contains($0.y) })
 }
 
 func valid(_ s: String) -> Bool {
@@ -98,16 +113,22 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     let key = current.title
     m.tap(300, current.y)
     m.wait(1650)
-    guard matches(key, m.read()) else { throw Halt("文章标题不符") }
+    let article = m.read()
+    guard matches(key, article) else { throw Halt("文章标题不符") }
+    // 图文标题会被底部菜单遮挡，只在菜单收起时验证。
+    let photo = titleMatches(key, article.filter { (1120...1180).contains($0.y) })
+    func sameMenu(_ labels: [Label]) -> Bool {
+      menu(labels) && (photo || matches(key, labels))
+    }
     m.tap(620, 194)
     var a = m.read()
-    guard menu(a), matches(key, a) else { throw Halt("未确认当前文章已星标") }
+    guard sameMenu(a) else { throw Halt("未确认当前文章已星标") }
     if copyX(a) == nil {
       guard has(a, "浮窗", 1260, 1320) else { throw Halt("未找到工具行") }
       m.roll()
       a = m.read()
     }
-    guard let x = copyX(a), menu(a), matches(key, a),
+    guard let x = copyX(a), sameMenu(a),
       let slot = [78, 183, 288, 392, 497, 602].first(where: { abs($0 - x) < 24 })
     else { throw Halt("未定位复制链接") }
     let old = m.clip()
@@ -125,13 +146,18 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     seen.insert(url)
     m.emit("URL\t\(i+1)\t\(key)\t\(url)")
     a = m.read()
+    if photo && menu(a) {
+      guard has(a, "取消", 1350, 1420) else { throw Halt("无法收起菜单") }
+      m.tap(340, 1381)
+      a = m.read()
+    }
     guard matches(key, a) else { throw Halt("文章已变化") }
     if !menu(a) {
       guard !has(a, "取消", 1350, 1420) else { throw Halt("菜单状态异常") }
       m.tap(620, 194)
       a = m.read()
     }
-    guard menu(a), matches(key, a), m.clip() == url else { throw Halt("取消前校验失败") }
+    guard sameMenu(a), m.clip() == url else { throw Halt("取消前校验失败") }
     m.tap(287, 1067)
     let after = m.read()
     guard matches(key, after) else { throw Halt("取消后无法确认文章") }
