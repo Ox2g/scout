@@ -59,7 +59,12 @@ func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
     }
   }
   let text = lines.map { $0.sorted { $0.x < $1.x }.map(\.t).joined() }.joined()
-  return key(text).hasPrefix(target)
+  let actual = key(text)
+  if actual.hasPrefix(target) { return true }
+  // 低分辨率列表中长标题允许一个非数字字符误读。
+  guard target.count >= 13, actual.count >= target.count else { return false }
+  let diff = zip(target,actual).filter { $0 != $1 }
+  return diff.count == 1 && !diff[0].0.isNumber && !diff[0].1.isNumber
 }
 
 func photoMatches(_ title: String, _ a: [Label]) -> Bool {
