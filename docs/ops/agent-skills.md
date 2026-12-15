@@ -1,10 +1,10 @@
 # Skill 安装与使用
 
-**状态** `current` · 2026-12-14
+**状态** `current` · 2026-12-15
 
 ## 准备
 
-`scout-clip` 收录链接、写入中文概要与标签，并给出阅读建议。 `scout-tags` 用于新增、合并和维护标签，也能预览历史重分类的影响。`scout-wechat-batch` 把微信内置浏览器里已经点开的一批公众号文章恢复成链接清单，逐篇查重、抓正文并收录。`scout-wechat-starred-urls` 通过 iPhone Mirroring 的微信星标列表固定坐标流程：点开文章 → 菜单「复制链接」→ 返回取消星标。
+`scout-clip` 收录链接、写入中文概要与标签，并给出阅读建议。 `scout-tags` 用于新增、合并和维护标签，也能预览历史重分类的影响。`scout-wechat-batch` 把微信内置浏览器里已经点开的一批公众号文章恢复成链接清单，逐篇查重、抓正文并收录。[`scout-wechat-starred-urls`](../../skills/scout-wechat-starred-urls/SKILL.md) 在 iPhone Mirroring 中从微信星标列表首篇开始，横滚「浮窗」所在行，复制并核对 Mac 剪贴板中的完整链接，在文章内取消星标后返回处理新首篇。仅导出链接无需配置 Scout 资料库。
 
 先在 Scout 的「资料库 → 配置 Vault…」选择 Obsidian 的 `Clippings`。安装命令在 Scout 源码根目录运行，Agent 会话也打开同一目录。系统需要 Python 3.11 或更新版本；运行 `python3 -m core.cli --help` 可以检查本地入口。
 
