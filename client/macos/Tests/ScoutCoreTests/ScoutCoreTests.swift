@@ -5,6 +5,32 @@ import XCTest
 @testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
+    @MainActor
+    func testTrashListRecoverAndEmpty() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let db = dir.appendingPathComponent("index.sqlite3")
+        try seedDatabase(at: db, vaultURL: dir)
+        let root = URL(fileURLWithPath: #filePath + "/../../../../..").standardizedFileURL
+        let vm = AppViewModel(repoRoot: root, launchVault: VaultSelection(
+            clippingsDirectory: dir.appendingPathComponent("Clippings"), databasePath: db.path),
+            vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
+        let pair = Array(vm.allArticles.prefix(2))
+        await vm.perform(.delete, on: pair)
+        XCTAssertTrue(vm.statusBanner?.contains("回收站 2") == true)
+        let deleted = try await vm.trashEntries()
+        XCTAssertEqual(Set(deleted.map(\.path)), Set(pair.map(\.relativePath)))
+        let first = try XCTUnwrap(deleted.first)
+        try await vm.manageTrash(.recover, ids: [first.id])
+        XCTAssertTrue(vm.allArticles.contains { $0.relativePath == first.path })
+        let remaining = try await vm.trashEntries()
+        XCTAssertEqual(remaining.count, 1)
+        try await vm.manageTrash(.purge, ids: remaining.map(\.id))
+        let final = try await vm.trashEntries()
+        XCTAssertTrue(final.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent(first.path).path))
+    }
+
     func testPressSuppressesPreviewUntilPointerReenters() {
         var hover = RowHover()
         hover.enter(true)

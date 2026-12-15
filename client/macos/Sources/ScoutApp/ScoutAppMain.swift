@@ -3,6 +3,7 @@ import ScoutCore
 import SwiftUI
 
 struct MainWindowView: View {
+    @State private var showingTrash = false
     @ObservedObject var vm: AppViewModel
 
     var body: some View {
@@ -34,6 +35,7 @@ struct MainWindowView: View {
                 .disabled(vm.isScanning)
             }
         }
+        .sheet(isPresented: $showingTrash) { TrashView(vm: vm) }
         .sheet(isPresented: $vm.showsVaultSettings) { VaultSettingsView(vm: vm) }
         .alert(item: $vm.confirmation) { request in
             let confirm = { Task { await vm.perform(request.action, on: request.targets) } }
@@ -57,6 +59,11 @@ struct MainWindowView: View {
                 scopeRow(title: "待分类", icon: "tag.slash", count: vm.uncategorizedCount, scope: .uncategorized)
                 scopeRow(title: "待补资料", icon: "exclamationmark.circle", count: vm.needsAttentionCount, scope: .needsAttention)
                 scopeRow(title: "待重试", icon: "arrow.clockwise.circle", count: vm.allArticles.filter(\.isPendingRetry).count, scope: .pendingRetry)
+                Button { showingTrash = true } label: {
+                    Label("Scout 回收站", systemImage: "trash")
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.isScanning)
             }
 
             Section("收藏日期") {

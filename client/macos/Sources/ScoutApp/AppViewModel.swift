@@ -310,6 +310,28 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    func trashEntries() async throws -> [TrashEntry] {
+        let proc = command(vault, useSelectedClippings: usesSelectedClippings, arguments: ["trash", "list"])
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        // Drain while running. Large vaults can exceed the OS pipe buffer.
+        let reader = Task.detached { pipe.fileHandleForReading.readDataToEndOfFile() }
+        defer { try? pipe.fileHandleForWriting.close() }
+        guard try await run(proc) == 0 else { throw TrashError.unavailable }
+        return try JSONDecoder().decode([TrashEntry].self, from: await reader.value)
+    }
+
+    func manageTrash(_ action: TrashAction, ids: [String]) async throws {
+        guard !isScanning, !ids.isEmpty else { throw TrashError.unavailable }
+        isScanning = true
+        defer { isScanning = false }
+        let proc = command(vault, useSelectedClippings: usesSelectedClippings, arguments: ["trash", action.rawValue])
+        proc.standardOutput = FileHandle.nullDevice
+        guard try await run(proc, input: JSONEncoder().encode(ids)) == 0 else { throw TrashError.changed }
+        if action == .recover { reload() }
+        statusBanner = action == .recover ? "已恢复回收文件" : "已清空 \(ids.count) 项回收文件"
+    }
+
     func rescanVault() {
         guard !isScanning else { return }
         isScanning = true
