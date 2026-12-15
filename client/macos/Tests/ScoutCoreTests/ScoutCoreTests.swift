@@ -5,6 +5,18 @@ import XCTest
 @testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
+    func testPressSuppressesPreviewUntilPointerReenters() {
+        var hover = RowHover()
+        hover.enter(true)
+        XCTAssertTrue(hover.wantsPreview)
+        hover.press()
+        hover.enter(true)
+        XCTAssertFalse(hover.wantsPreview)
+        hover.enter(false)
+        hover.enter(true)
+        XCTAssertTrue(hover.wantsPreview)
+    }
+
     func testReadingImageDownsamplesAndHandlesMissingFiles() async throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

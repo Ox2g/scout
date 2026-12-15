@@ -15,6 +15,7 @@ struct MainWindowView: View {
         } detail: {
             ReaderPane(vm: vm)
         }
+        .readingPreview(vaultRoot: vm.vault.vaultRoot)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 let action = ComparisonAction(count: vm.multiSelectedIDs.count)
@@ -238,7 +239,7 @@ struct MainWindowView: View {
                     .foregroundStyle(isChecked ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.plain)
-            .padding(.top, 2)
+            .padding(.top, 6)
             .disabled(article.isPendingRetry)
             .help(article.isPendingRetry ? "取得正文后可参与对比" : "勾选用于对比概要或批量清除待补")
             .accessibilityLabel("参与概要对比，\(article.title)")
@@ -293,12 +294,11 @@ struct MainWindowView: View {
                     }
                 }
             }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture {
-                vm.selectArticle(article)
-            }
+            .onTapGesture { vm.selectArticle(article) }
         }
-        .padding(.vertical, 4)
         .modifier(ArticleSummaryHover(article: article, vaultRoot: vm.vault.vaultRoot, vm: vm))
     }
 
