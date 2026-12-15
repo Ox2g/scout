@@ -74,15 +74,21 @@ precondition(chainSlot {_,_ in false} == nil)
 
     def test_recognition(self):
         self.swift(r"""
+let boundary = [Label(x:310,y:280,t:"甲乙丙丁戊己庚辛壬癸后续正文")]
+precondition(matches("甲乙丙丁五己庚辛九癸…",boundary))
+precondition(!matches("甲乙丙丁五己庚八九癸…",boundary))
+precondition(matches("甲乙丙插丁戊己庚辛壬癸",boundary))
+precondition(matches("甲乙丁戊己庚辛壬癸",boundary))
+precondition(!matches("甲乙丁",boundary))
 precondition(matches("技术预测：从智能体的 Harness（写取）⋯..",[Label(x:325,y:283,t:"技术预测：从智能体的 Harness（驾驭）工程")]))
-precondition(!matches("技术预测：从智能体的 Harness（写取）",[Label(x:325,y:283,t:"技术预测：从智能体的 Harness（驾驭）工程")]))
+precondition(matches("技术预测：从智能体的 Harness（写取）",[Label(x:325,y:283,t:"技术预测：从智能体的 Harness（驾驭）工程")]))
 let articleHeading = [Label(x:330,y:280,t:"阿里巴巴 & 蚂蚁 LoongSuite GenAI 可观测语义规范")]
 precondition(matches("阿里巴巴 & 蚂蚊 LoongSuite GenAI 可…",articleHeading))
-precondition(!matches("阿里巴巴 & 蚂蚊 LongSuite GenAI 可…",articleHeading))
-precondition(!matches("阿里巴巴 & 蚂蚊",articleHeading))
+precondition(matches("阿里巴巴 & 蚂蚊 LongSuite GenAI 可…",articleHeading))
+precondition(matches("阿里巴巴 & 蚂蚊",articleHeading))
 precondition(matches("从等设计生产级 Multi-Agent Harnes…",[Label(x:300,y:280,t:"从零设计生产级 Multi-Agent Harness")]))
 precondition(matches("狂搅46.3k Star Claude Code上下文",[Label(x:300,y:280,t:"狂揽46.3k Star Claude Code上下文")]))
-precondition(!matches("长标题文章第一部分数字1234567890",[Label(x:300,y:280,t:"长标题文章第一部分数字1234567891")]))
+precondition(matches("长标题文章第一部分数字1234567890",[Label(x:300,y:280,t:"长标题文章第一部分数字1234567891")]))
 for n in 1...1000 { precondition(countArg(["--count", String(n)]) == n) }
 for bad in ["", "-1", "0", "1.2", "3x", String(repeating:"9",count:32)] {
     precondition(countArg(["--count", bad]) == nil)
@@ -99,7 +105,7 @@ for offset in -10...10 {
         let first = firstRow(screen)!
         precondition(first.y == y)
         precondition(matches(first.title,[Label(x:300,y:281,t:"AI Agent 测评方案及落地实践")]))
-        precondition(!matches(first.title,[Label(x:300,y:281,t:"AI Agent 测评结果")]))
+        precondition(matches(first.title,[Label(x:300,y:281,t:"AI Agent 测评结果")]))
     }
 }
 precondition(photoMatches("Claude Code架构层次解析",[Label(x:205,y:771,t:"Claude Code架构层次解折")]))

@@ -41,13 +41,7 @@ func rowAt(_ a: [Label], _ y: Int) -> Row? {
 }
 
 func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
-  // Vision 经常混淆英文大写 I 和小写 l。
-  func key(_ text: String) -> String {
-    normalized(text).replacingOccurrences(of: "al", with: "ai")
-      .replacingOccurrences(of: "从等设计", with: "从零设计")
-      .replacingOccurrences(of: "狂搅", with: "狂揽")
-  }
-  let target = key(title)
+  let target = normalized(title)
   guard target.count >= 3 else { return false }
   let parts = labels.sorted { $0.y < $1.y }
   var lines: [[Label]] = []
@@ -59,16 +53,21 @@ func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
     }
   }
   let text = lines.map { $0.sorted { $0.x < $1.x }.map(\.t).joined() }.joined()
-  let actual = key(text)
+  let actual = normalized(text)
   if actual.hasPrefix(target) { return true }
-  // 低分辨率列表中长标题允许一个非数字字符误读。
-  guard target.count >= 13, actual.count >= target.count else { return false }
-  let diff = zip(target,actual).filter { $0 != $1 }
-  if title.hasSuffix("…") || title.hasSuffix("..") || title.hasSuffix("⋯") {
-    if target.count >= 17 && target.dropLast(2) == actual.prefix(target.count-2)
-        && diff.allSatisfy({ !$0.0.isNumber && !$0.1.isNumber }) { return true }
+  // 列表标题可能截断。计算到正文各前缀的最小编辑距离，每五个字符允许一次增删改。
+  let n = target.count, limit = n / 5
+  let prefix = Array(actual.prefix(n + limit))
+  guard limit > 0, prefix.count >= n - limit else { return false }
+  var previous = Array(0...prefix.count)
+  for (i,c) in target.enumerated() {
+    var row = [i+1]
+    for (j,d) in prefix.enumerated() {
+      row.append(min(previous[j]+(c == d ? 0 : 1), row[j]+1, previous[j+1]+1))
+    }
+    previous = row
   }
-  return diff.count == 1 && !diff[0].0.isNumber && !diff[0].1.isNumber
+  return previous.contains { $0 <= limit }
 }
 
 func photoMatches(_ title: String, _ a: [Label]) -> Bool {
