@@ -96,7 +96,11 @@ final class Replay: MirrorDriver {
     }
   }
   func up(){scrolls += 1; state = "list"}
-  func roll(){state = "scrolled"}
+  var ignoreFirstScroll = true
+  func roll(){
+    if ignoreFirstScroll {ignoreFirstScroll = false;return}
+    state = "scrolled"
+  }
   func clip()->String{
     if failure == "old" {return "https://mp.weixin.qq.com/s/old"}
     return "https://mp.weixin.qq.com/s/test\(copies)?scene=334"

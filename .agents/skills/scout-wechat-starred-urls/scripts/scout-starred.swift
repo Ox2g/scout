@@ -155,8 +155,9 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     m.tap(620, 194)
     var a = m.read()
     guard sameMenu(a) else { throw Halt("未确认当前文章已星标") }
-    if copyX(a) == nil {
-      guard has(a, "浮窗", 1260, 1320) else { throw Halt("未找到工具行") }
+    for _ in 0..<3 {
+      if copyX(a) != nil { break }
+      guard sameMenu(a), has(a, "浮窗", 1260, 1320) else { throw Halt("未找到工具行") }
       m.roll()
       a = m.read()
     }
