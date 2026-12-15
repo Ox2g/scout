@@ -1,10 +1,36 @@
 import Foundation
 import AppKit
+import SwiftUI
 import XCTest
 @testable import ScoutCore
 @testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
+    @MainActor
+    func testListRowHeightIgnoresSummaryAndRationale() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let db = dir.appendingPathComponent("test.sqlite3")
+        try seedDatabase(at: db, vaultURL: dir)
+        let vm = AppViewModel(repoRoot: dir, launchVault: VaultSelection(
+            clippingsDirectory: dir.appendingPathComponent("Clippings"), databasePath: db.path),
+            vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
+        let window = MainWindowView(vm: vm)
+        func height(_ summary: String?, _ reason: String) -> CGFloat {
+            let item = ArticleRecord(id: "sample", sourceURL: nil, relativePath: "Clippings/sample.md",
+                title: "文章标题", authors: [], publishedDate: nil, createdDate: nil, descriptionText: nil,
+                summary: summary, summaryVersion: 1, status: "indexed", sourceType: "local",
+                retryReason: nil, tags: [], recommendationTier: "精读", recommendationRationale: reason,
+                policyVersion: 1, isManualOverride: false, overrideReason: "", contentHash: nil,
+                attentionChoice: nil, hasConflict: false)
+            return NSHostingView(rootView: window.articleRow(item).frame(width: 320)).fittingSize.height
+        }
+        let baseline = height(nil, "")
+        XCTAssertGreaterThan(baseline, 0)
+        XCTAssertEqual(height(String(repeating: "很长的文章摘要", count: 30), ""), baseline)
+        XCTAssertEqual(height(nil, "推荐理由"), baseline)
+    }
+
     @MainActor
     func testTrashListRecoverAndEmpty() async throws {
         let dir = try makeTempDir()

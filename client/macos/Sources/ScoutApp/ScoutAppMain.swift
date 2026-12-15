@@ -251,7 +251,7 @@ struct MainWindowView: View {
         .clipShape(Capsule())
     }
 
-    private func articleRow(_ article: ArticleRecord) -> some View {
+    func articleRow(_ article: ArticleRecord) -> some View {
         let isChecked = vm.multiSelectedIDs.contains(article.id)
         return HStack(alignment: .top, spacing: 8) {
             Button {
@@ -280,16 +280,10 @@ struct MainWindowView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(article.needsAttention ? Color.orange : Color.secondary)
                 }
-                Text(verbatim: article.isPendingRetry ? article.displaySummary : MarkdownLoader.summaryExcerpt(article.summary))
-                    .font(.caption)
-                    .foregroundStyle(article.displaySummary == "待总结" ? .orange : .primary)
-                    .lineLimit(2)
-
-                if !article.recommendationRationale.isEmpty {
-                    Text(article.recommendationRationale)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                if article.isPendingRetry {
+                    Text(verbatim: article.displaySummary)
+                        .font(.caption)
+                        .lineLimit(2)
                 }
 
                 HStack(spacing: 6) {
