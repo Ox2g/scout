@@ -203,9 +203,9 @@ func batch(_ count: Int, _ m: MirrorDriver, output: URLFile? = nil) throws -> In
       m.wait(550)
       a = m.read()
     }
-    guard let x = copyX(a), sameMenu(a),
-      let slot = [78, 183, 288, 392, 497, 602].first(where: { abs($0 - x) < 24 })
+    guard let x = copyX(a), sameMenu(a), (49...629).contains(x)
     else { throw Halt("未定位复制链接") }
+    let slot = [78,183,288,392,497,602].first { abs($0-x)<8 } ?? x
     let old = m.clip()
     m.tap(slot, 1225)
     var url = ""
@@ -280,22 +280,19 @@ let chainMask: [[Bool]] = {
 }()
 
 func chainSlot(_ dark: (Int,Int) -> Bool) -> Int? {
-  var result: Int?
-  for slot in [78,183,288,392,497,602] {
-    search: for dx in -11...11 {
-      var errors = 0
-      for y in 0..<27 {
-        for x in 0..<27 where dark(slot/2+dx+x-13, 600+y) != chainMask[y][x] {
-          errors += 1
-          if errors > 31 { continue search }
-        }
+  var best = 46, center: Int?
+  search: for candidate in 25...314 {
+    var errors = 0
+    for y in 0..<27 {
+      for x in 0..<27 where dark(candidate+x-13,600+y) != chainMask[y][x] {
+        errors += 1
+        if errors > 45 { continue search }
       }
-      guard result == nil else { return nil }
-      result = slot
-      break
     }
+    if let center, abs(candidate-center)>4 { return nil }
+    if errors < best { best = errors; center = candidate }
   }
-  return result
+  return center.map { $0*2 }
 }
 
 func miniMenu(_ image: CGImage, _ labels: [Label]) -> [Label] {
