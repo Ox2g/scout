@@ -115,22 +115,27 @@ final class Replay: MirrorDriver {
     case (287,1067):
       precondition(output.last?.contains(clip()) == true)
       stars += 1; state = "article"
+    case (128,136): scrolls += 1; state = "list"
     case (49,194):
       if failure != "stuck" {article += 1}
       state = "jump"
     default: fatalError("unexpected click")
     }
   }
-  func up(){scrolls += 1; state = "list"}
+  func up(){fatalError("expected status bar tap")}
   var ignoreFirstScroll = true
   func roll(){
     if ignoreFirstScroll {ignoreFirstScroll = false;return}
     state = "scrolled"
   }
   func clip()->String{
-    if failure == "old" {return "https://mp.weixin.qq.com/s/old"}
+    if failure == "old" || (failure == "slow" && polls<25) {
+      polls += 1
+      return "https://mp.weixin.qq.com/s/old"
+    }
     return "https://mp.weixin.qq.com/s/test\(copies)?scene=334"
   }
+  var polls = 0
   func wait(_ ms:Int){}
   func emit(_ text:String){output.append(text)}
 }
@@ -139,6 +144,10 @@ for n in 1...12 {
   let done = try! batch(n,m)
   precondition(done == n && m.stars == n && m.scrolls == n && m.copies == n)
 }
+let slow = Replay()
+slow.failure = "slow"
+let delayed = try! batch(1,slow)
+precondition(delayed == 1)
 let deleted = Replay()
 deleted.failure = "deleted"
 let copied = try! batch(1,deleted)

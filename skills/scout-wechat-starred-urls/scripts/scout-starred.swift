@@ -112,8 +112,9 @@ func copyX(_ a: [Label]) -> Int? {
 
 func top(_ m: MirrorDriver) throws -> Row? {
   var previous = ""
-  for _ in 0...16 {
+  for attempt in 0...16 {
     let a = m.read()
+    if !isList(a) && attempt < 2 { m.wait(450); continue }
     guard isList(a) else { throw Halt("未返回星标列表") }
     if a.contains(where: { ["暂无星标", "暂无星标内容", "暂无星标文章"].contains($0.t) }) { return nil }
     if let row = firstRow(a) {
@@ -121,7 +122,10 @@ func top(_ m: MirrorDriver) throws -> Row? {
       if row.y != 282 || previous == row.title { return row }
       previous = row.title
     }
-    m.up()
+    if attempt < 3 {
+      m.tap(128,136)
+      m.wait(800)
+    } else { m.up() }
   }
   throw Halt("无法确认列表首篇")
 }
@@ -161,6 +165,7 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
       if copyX(a) != nil { break }
       guard sameMenu(a), has(a, "浮窗", 1260, 1320) else { throw Halt("未找到工具行") }
       m.roll()
+      m.wait(550)
       a = m.read()
     }
     guard let x = copyX(a), sameMenu(a),
@@ -169,7 +174,7 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     let old = m.clip()
     m.tap(slot, 1225)
     var url = ""
-    for _ in 0..<20 {
+    for _ in 0..<38 {
       let value = m.clip()
       if value != old && valid(value) && !seen.contains(value) {
         url = value
