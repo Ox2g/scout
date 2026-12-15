@@ -47,3 +47,61 @@ for bad in ["http://mp.weixin.qq.com/s/abc123","https://mp.weixin.qq.com.bad/s/a
     precondition(!valid(bad))
 }
 """)
+
+    def test_batch(self):
+        self.swift(r"""
+final class Replay: MirrorDriver {
+  var article = 0, stars = 0, scrolls = 0, copies = 0
+  var state = "list", failure = ""
+  var output = [String]()
+  func read() -> [Label] {
+    let header = Label(x:73,y:194,t:"星标")
+    if state == "jump" { return [header] }
+    if state == "list" {
+      if failure == "empty" { return [header, Label(x:330,y:700,t:"暂无星标")] }
+      return [header,Label(x:110,y:296,t:"超过一周未看"),
+        Label(x:300,y:370,t:"文章标题\(article)…"),Label(x:180,y:400,t:"公众号")]
+    }
+    let title = Label(x:280,y:280,t: failure == "wrong" ? "另一篇文章" : "文章标题\(article)全文")
+    if state == "article" {return [title]}
+    let star = Label(x:287,y:1131,t:failure == "lost" && copies > 0 ? "星标" : "已星标")
+    return [title,star,state == "menu" ? Label(x:78,y:1292,t:"浮窗") : Label(x:391,y:1292,t:"复制链接")]
+  }
+  func tap(_ x:Int,_ y:Int) {
+    switch (x,y) {
+    case (300,370): state = "article"
+    case (620,194): state = "menu"
+    case (392,1225): copies += 1; state = "article"
+    case (287,1067):
+      precondition(output.last?.contains(clip()) == true)
+      stars += 1; state = "article"
+    case (49,194):
+      if failure != "stuck" {article += 1}
+      state = "jump"
+    default: fatalError("unexpected click")
+    }
+  }
+  func up(){scrolls += 1; state = "list"}
+  func roll(){state = "scrolled"}
+  func clip()->String{
+    if failure == "old" {return "https://mp.weixin.qq.com/s/old"}
+    return "https://mp.weixin.qq.com/s/test\(copies)?scene=334"
+  }
+  func wait(_ ms:Int){}
+  func emit(_ text:String){output.append(text)}
+}
+for n in 1...12 {
+  let m = Replay()
+  let done = try! batch(n,m)
+  precondition(done == n && m.stars == n && m.scrolls == n && m.copies == n)
+}
+for cause in ["old","wrong","lost","stuck","empty"] {
+  let m = Replay()
+  m.failure = cause
+  do {
+    let done = try batch(3,m)
+    precondition(cause == "empty" && done == 0)
+  } catch { precondition(cause != "empty") }
+  precondition(m.stars == (cause == "stuck" ? 1 : 0))
+}
+""")
