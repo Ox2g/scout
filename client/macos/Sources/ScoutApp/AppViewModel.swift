@@ -19,14 +19,26 @@ struct ArticleConfirmation: Identifiable {
     let id = UUID()
     let action: ArticleAction
     let targets: [ArticleRecord]
+    var allRetries = false
 
     var title: String {
-        action == .delete ? "删除《\(targets[0].title)》？" : "清除 \(targets.count) 篇待补提示？"
+        if action != .delete { return "清除 \(targets.count) 篇待补提示？" }
+        if allRetries { return "清空全部待重试（\(targets.count) 篇）？" }
+        return targets.count == 1 ? "删除《\(targets[0].title)》？" : "删除当前列表勾选的 \(targets.count) 篇收录？"
     }
 
     var message: String {
         guard action == .delete else {
             return "仅忽略这 \(targets.count) 篇的待补提示，保留收录和文件。可在「全部文章」中恢复提示。"
+        }
+        if allRetries || targets.count > 1 {
+            let pending = targets.filter { $0.relativePath.hasPrefix("pending://") }.count
+            var lines = allRetries ? ["包含被筛选条件隐藏的待重试文章。"] : []
+            if pending > 0 { lines.append("\(pending) 篇没有文件，仅删除记录，无法撤销。") }
+            if targets.count > pending {
+                lines.append("其余 \(targets.count - pending) 篇将删除索引，现有正文与专属图片移入 Scout 回收站。同步设备也会受影响，阅读记录无法恢复。")
+            }
+            return lines.joined(separator: "\n")
         }
         let article = targets[0]
         if article.relativePath.hasPrefix("pending://") {
@@ -130,6 +142,27 @@ final class AppViewModel: ObservableObject {
         filteredArticles.filter { $0.needsAttention && (multiSelectedIDs.isEmpty || multiSelectedIDs.contains($0.id)) }
     }
 
+    var comparableIDs: Set<String> {
+        Set(allArticles.lazy.filter { !$0.isPendingRetry && self.multiSelectedIDs.contains($0.id) }.map(\.id))
+    }
+
+    var deleteTargets: [ArticleRecord] {
+        filteredArticles.filter { multiSelectedIDs.contains($0.id) }
+    }
+
+    func toggleFilteredSelection() {
+        let ids = Set(filteredArticles.map(\.id))
+        if ids.isSubset(of: multiSelectedIDs) { multiSelectedIDs.subtract(ids) }
+        else { multiSelectedIDs.formUnion(ids) }
+        if comparableIDs.count < 2 { isComparing = false }
+    }
+
+    func requestBatchDelete(allRetries: Bool = false) {
+        let targets = allRetries ? allArticles.filter(\.isPendingRetry) : deleteTargets
+        guard !isScanning, !targets.isEmpty else { return }
+        confirmation = ArticleConfirmation(action: .delete, targets: targets, allRetries: allRetries)
+    }
+
     func requestBatchIgnore() {
         let targets = batchTargets
         guard !isScanning, !targets.isEmpty else { return }
@@ -159,17 +192,26 @@ final class AppViewModel: ObservableObject {
                  "attention_choice": article.attentionChoice as Any? ?? NSNull()]
             }
             let data = try JSONSerialization.data(withJSONObject: snapshots)
+            let output = Pipe()
+            if action == .delete { proc.standardOutput = output }
             let status = try await run(proc, input: data)
             guard status == 0 else {
                 errorMessage = "\(action.title)失败，请检查文件、资料库权限并重新扫描。"
                 return
             }
             multiSelectedIDs.subtract(articles.map(\.id))
-            if multiSelectedIDs.count < 2 { isComparing = false }
+            if comparableIDs.count < 2 { isComparing = false }
             reload()
             if errorMessage == nil {
-                statusBanner = action == .delete ? "已删除收录，可在资料库 .trash 中找回移走的文件。"
-                    : "\(action.title) · \(articles.count) 篇"
+                statusBanner = "\(action.title) · \(articles.count) 篇"
+                if action == .delete {
+                    struct Counts: Decodable { let moved, records_only: Int }
+                    let counts = try JSONDecoder().decode(Counts.self, from: output.fileHandleForReading.readDataToEndOfFile())
+                    var lines: [String] = []
+                    if counts.moved > 0 { lines.append("已移入 Scout 回收站 \(counts.moved) 篇") }
+                    if counts.records_only > 0 { lines.append("仅删除记录 \(counts.records_only) 篇") }
+                    statusBanner = lines.joined(separator: "，")
+                }
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -232,10 +274,9 @@ final class AppViewModel: ObservableObject {
     }
 
     func toggleMultiSelect(_ articleID: String) {
-        guard !allArticles.contains(where: { $0.id == articleID && $0.isPendingRetry }) else { return }
         if multiSelectedIDs.contains(articleID) {
             multiSelectedIDs.remove(articleID)
-            if !ComparisonAction(count: multiSelectedIDs.count).isEnabled {
+            if !ComparisonAction(count: comparableIDs.count).isEnabled {
                 isComparing = false
             }
         } else {
@@ -244,10 +285,10 @@ final class AppViewModel: ObservableObject {
     }
 
     func enterComparison() {
-        guard ComparisonAction(count: multiSelectedIDs.count).isEnabled, !isComparing else { return }
+        guard ComparisonAction(count: comparableIDs.count).isEnabled, !isComparing else { return }
         isComparing = true
         if let store {
-            for aid in multiSelectedIDs {
+            for aid in comparableIDs {
                 try? store.recordReadingEvent(articleId: aid, eventType: "compare_include")
             }
         }

@@ -252,13 +252,14 @@ final class ScoutCoreTests: XCTestCase {
     }
 
     @MainActor
-    func testRetryQueueIsSeparateEvenAfterPreviousIgnore() throws {
+    func testRetryQueueIsSeparateEvenAfterPreviousIgnore() async throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let vault = dir.appendingPathComponent("vault")
         let db = dir.appendingPathComponent("scout.sqlite3")
         try seedDatabase(at: db, vaultURL: vault, retries: true)
-        let vm = AppViewModel(repoRoot: dir, launchVault: VaultSelection(
+        let root = URL(fileURLWithPath: #filePath + "/../../../../..").standardizedFileURL
+        let vm = AppViewModel(repoRoot: root, launchVault: VaultSelection(
             clippingsDirectory: vault.appendingPathComponent("Clippings"), databasePath: db.path),
             vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
         XCTAssertEqual(vm.uncategorizedCount, 0)
@@ -273,8 +274,32 @@ final class ScoutCoreTests: XCTestCase {
             XCTAssertTrue(article.recommendationRationale.isEmpty)
             vm.toggleMultiSelect(article.id)
         }
-        XCTAssertTrue(vm.multiSelectedIDs.isEmpty)
-        XCTAssertTrue(ComparisonBuilder.build(articles: vm.filteredArticles).isEmpty)
+        XCTAssertEqual(vm.multiSelectedIDs.count, 2)
+        vm.enterComparison()
+        XCTAssertFalse(vm.isComparing)
+        XCTAssertTrue(vm.comparisonCards.isEmpty)
+        let all = vm.allArticles
+        for mask in 0..<(1 << all.count) {
+            let selected = all.enumerated().compactMap { mask & (1 << $0.offset) != 0 ? $0.element : nil }
+            vm.multiSelectedIDs = Set(selected.map(\.id))
+            XCTAssertEqual(Set(vm.deleteTargets.map(\.id)), Set(selected.filter(\.isPendingRetry).map(\.id)))
+            XCTAssertEqual(vm.comparableIDs.count, selected.filter { !$0.isPendingRetry }.count)
+        }
+        vm.toggleFilteredSelection()
+        XCTAssertTrue(vm.deleteTargets.isEmpty)
+        vm.toggleFilteredSelection()
+        vm.requestBatchDelete()
+        XCTAssertEqual(vm.confirmation?.targets.count, 2)
+        vm.criteria.searchQuery = "no matches"
+        XCTAssertTrue(vm.deleteTargets.isEmpty)
+        vm.requestBatchDelete(allRetries: true)
+        let request = try XCTUnwrap(vm.confirmation)
+        XCTAssertTrue(request.title.contains("全部待重试"))
+        XCTAssertTrue(request.message.contains("无法撤销"))
+        await vm.perform(request.action, on: request.targets)
+        XCTAssertEqual(vm.allArticles.count, all.count - 2)
+        XCTAssertTrue(vm.statusBanner?.contains("仅删除记录 2") == true)
+        XCTAssertFalse(vm.statusBanner?.contains("回收站") == true)
     }
 
     func testS09FilteringTodaySearchMultiTagAndDateRange() throws {

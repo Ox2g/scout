@@ -18,7 +18,7 @@ struct MainWindowView: View {
         .readingPreview(vaultRoot: vm.vault.vaultRoot)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                let action = ComparisonAction(count: vm.multiSelectedIDs.count)
+                let action = ComparisonAction(count: vm.comparableIDs.count)
                 Button(action: vm.enterComparison) {
                     Label(action.title, systemImage: "rectangle.split.2x1")
                         .labelStyle(.titleAndIcon)
@@ -153,6 +153,21 @@ struct MainWindowView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                let checked = vm.deleteTargets.count
+                let total = vm.filteredArticles.count
+                HStack {
+                    Button(checked == total && total > 0 ? "取消全选" : "全选当前") { vm.toggleFilteredSelection() }
+                        .disabled(total == 0)
+                    Button("删除 (\(checked))…", role: .destructive) { vm.requestBatchDelete() }
+                        .disabled(checked == 0)
+                    Spacer()
+                    if vm.criteria.scope == .pendingRetry {
+                        Button("清空待重试…", role: .destructive) { vm.requestBatchDelete(allRetries: true) }
+                            .disabled(!vm.allArticles.contains(where: \.isPendingRetry))
+                    }
+                }
+                .controlSize(.small)
+                .disabled(vm.isScanning)
                 if vm.criteria.scope == .needsAttention && !vm.filteredArticles.isEmpty {
                     let count = vm.batchTargets.count
                     HStack {
@@ -240,9 +255,8 @@ struct MainWindowView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 6)
-            .disabled(article.isPendingRetry)
-            .help(article.isPendingRetry ? "取得正文后可参与对比" : "勾选用于对比概要或批量清除待补")
-            .accessibilityLabel("参与概要对比，\(article.title)")
+            .help(article.isPendingRetry ? "勾选用于批量删除，不参与对比" : "勾选用于对比、删除或清除待补提示")
+            .accessibilityLabel("勾选，\(article.title)")
             .accessibilityValue(isChecked ? "已勾选" : "未勾选")
 
             VStack(alignment: .leading, spacing: 5) {
@@ -317,7 +331,7 @@ private struct ReaderPane: View {
     @ObservedObject var vm: AppViewModel
 
     var body: some View {
-        if vm.isComparing && vm.multiSelectedIDs.count >= 2 {
+        if vm.isComparing && vm.comparableIDs.count >= 2 {
             ComparisonView(vm: vm)
         } else if let article = vm.selectedArticle {
             ArticleDetailView(vm: vm, article: article)
