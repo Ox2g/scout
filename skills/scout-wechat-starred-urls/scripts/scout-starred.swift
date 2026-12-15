@@ -86,6 +86,36 @@ func valid(_ s: String) -> Bool {
       })
 }
 
+final class URLFile {
+  private let file: FileHandle
+  private var keys = Set<String>()
+  private func key(_ url: String) throws -> String {
+    guard valid(url), let u = URLComponents(string:url) else { throw Halt("链接无效") }
+    if u.path != "/s" { return u.path }
+    return ["__biz","mid","idx"].map { name in
+      u.queryItems?.first { $0.name == name }?.value ?? ""
+    }.joined(separator:"|")
+  }
+
+  init(_ path: URL, prior: Int) throws {
+    let flags = O_RDWR | O_APPEND | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK
+    let fd = open(path.path, flags | (prior == 0 ? O_CREAT | O_EXCL : 0), 0o600)
+    guard fd >= 0 else { throw Halt("无法独占打开输出文件，请核对路径与续写参数") }
+    file = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+    let data = try file.readToEnd() ?? Data()
+    let lines = String(decoding:data,as:UTF8.self).components(separatedBy:"\n")
+    guard lines.count-1 == prior, lines.last == "" else { throw Halt("历史行数不匹配") }
+    for url in lines.dropLast() { keys.insert(try key(url)) }
+    guard keys.count == prior else { throw Halt("历史链接重复") }
+  }
+
+  func append(_ url:String) throws {
+    guard keys.insert(try key(url)).inserted else { throw Halt("重复文章，保留星标") }
+    try file.write(contentsOf:Data((url+"\n").utf8))
+    try file.synchronize()
+  }
+}
+
 protocol MirrorDriver {
   func read() -> [Label]
   func tap(_ x: Int, _ y: Int)
@@ -130,7 +160,7 @@ func top(_ m: MirrorDriver) throws -> Row? {
   throw Halt("无法确认列表首篇")
 }
 
-func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
+func batch(_ count: Int, _ m: MirrorDriver, output: URLFile? = nil) throws -> Int {
   var row = try top(m)
   var seen = Set<String>()
   var skipped = Set<String>()
@@ -184,6 +214,7 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     }
     guard !url.isEmpty else { throw Halt("未同步新的微信文章链接") }
     seen.insert(url)
+    try output?.append(url)
     m.emit("URL\t\(i+1)\t\(key)\t\(url)")
     a = m.read()
     if photo && menu(a) {
@@ -539,12 +570,17 @@ final class MacMirror: MirrorDriver, FocusControl {
 }
 
 #if !TESTING
-  guard let requested = countArg(Array(CommandLine.arguments.dropFirst())) else {
+  let args = Array(CommandLine.arguments.dropFirst())
+  guard let requested = countArg(Array(args.prefix(2))),
+    args.count == 2 || (args.count == 6 && args[2] == "--output" && args[4] == "--prior"
+      && (Int(args[5]) ?? -1) >= 0) else {
     stop("Usage: swift scout-starred.swift --count N (正整数，成功取链后取消星标)")
   }
   let mirror = MacMirror()
   do {
-    let done = try batch(requested, mirror)
+    let output = args.count == 6 ? try URLFile(URL(fileURLWithPath:args[3]),prior:Int(args[5])!) : nil
+    let done = try batch(requested, mirror, output:output)
     mirror.emit("DONE\t\(done)/\(requested)")
   } catch let halt as Halt { stop(halt.reason) }
+    catch { stop("无法读取或同步输出文件") }
 #endif

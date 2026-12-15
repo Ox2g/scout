@@ -17,6 +17,26 @@ class StarredSkill(unittest.TestCase):
                 input=SCRIPT.read_text() + "\n" + cases, text=True, check=True,
             )
 
+    def test_output(self):
+        self.swift(r"""
+let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+defer {try? FileManager.default.removeItem(at:file)}
+let a = "https://mp.weixin.qq.com/s/first?scene=334"
+do {
+  let store = try URLFile(file, prior:0)
+  try store.append(a)
+  precondition((try? String(contentsOf:file, encoding:.utf8)) == a+"\n")
+  precondition((try? URLFile(file, prior:1)) == nil)
+}
+precondition((try? URLFile(file,prior:0)) == nil)
+precondition((try? URLFile(file,prior:2)) == nil)
+let next = try URLFile(file,prior:1)
+precondition((try? next.append("https://mp.weixin.qq.com/s/first")) == nil)
+precondition((try? next.append("not a URL")) == nil)
+try next.append("https://mp.weixin.qq.com/s/second")
+precondition((try? String(contentsOf:file,encoding:.utf8)) == a+"\nhttps://mp.weixin.qq.com/s/second\n")
+""")
+
     def test_mini(self):
         self.swift(r"""
 let ctx = CGContext(data:nil,width:340,height:750,bitsPerComponent:8,bytesPerRow:0,
