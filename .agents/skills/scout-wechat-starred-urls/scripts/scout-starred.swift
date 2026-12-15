@@ -60,9 +60,17 @@ func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
   return key(text).hasPrefix(target)
 }
 
+func photoMatches(_ title: String, _ a: [Label]) -> Bool {
+  // 封面高度随图片比例变化，按候选标题首行重组，排除上方图片中的文字。
+  a.contains { line in
+    (930...1220).contains(line.y)
+      && titleMatches(title, a.filter { (line.y - 12...line.y + 90).contains($0.y) })
+  }
+}
+
 func matches(_ title: String, _ a: [Label]) -> Bool {
   titleMatches(title, a.filter { (235...520).contains($0.y) })
-    || titleMatches(title, a.filter { (1120...1180).contains($0.y) })
+    || photoMatches(title, a)
 }
 
 func valid(_ s: String) -> Bool {
@@ -140,7 +148,7 @@ func batch(_ count: Int, _ m: MirrorDriver) throws -> Int {
     }
     guard matches(key, article) else { throw Halt("文章标题不符") }
     // 图文标题会被底部菜单遮挡，只在菜单收起时验证。
-    let photo = titleMatches(key, article.filter { (1120...1180).contains($0.y) })
+    let photo = photoMatches(key, article)
     func sameMenu(_ labels: [Label]) -> Bool {
       menu(labels) && (photo || matches(key, labels))
     }
