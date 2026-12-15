@@ -38,6 +38,9 @@ for offset in -10...10 {
         precondition(!matches(first.title,[Label(x:300,y:281,t:"AI Agent 测评结果")]))
     }
 }
+let lowerTitle = [Label(x:230,y:1010,t:"图中说明"),Label(x:240,y:1090,t:"机器学习，到了下一步")]
+precondition(matches("机器学习，到了…", lowerTitle))
+precondition(!matches("机器翻译，到了…", lowerTitle))
 let photo = [Label(x:280,y:1154,t:"GitHub 17.8k Star"),Label(x:470,y:1151,t:"Al 秒懂设计风格")]
 precondition(matches("GitHub 17.8k StarAI秒懂设计风格",photo))
 precondition(!matches("无关标题",[Label(x:200,y:710,t:"无关标题")]))
