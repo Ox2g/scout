@@ -15,6 +15,27 @@ from core.writer import ClippingWriter
 
 
 class ArticleActions(unittest.TestCase):
+    def test_purge_rechecks_each_file_after_the_first_unlink(self):
+        image = self.folder / "_resources" / self.file.stem / "b.png"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"original")
+        self.assertEqual(self.act("delete", *self.rows()), 0)
+        _, entries = self.trash_action("list", [])
+        batch = self.vault / ".trash" / entries[0]["id"]
+        replaced = batch / image.relative_to(self.vault)
+        unlink = Path.unlink
+
+        def replace_second(path, **kwargs):
+            unlink(path, **kwargs)
+            if path.name == self.file.name:
+                replaced.write_bytes(b"changed by another app")
+
+        with patch.object(Path, "unlink", replace_second):
+            self.assertNotEqual(self.trash_action("purge", [batch.name])[0], 0)
+        self.assertEqual(replaced.read_bytes(), b"changed by another app")
+        replaced.write_bytes(b"original")
+        self.assertEqual(self.trash_action("purge", [batch.name])[0], 0)
+
     def test_purge_checks_snapshot_and_leaves_unowned_files_alone(self):
         self.assertEqual(self.act("delete", *self.rows()), 0)
         _, entries = self.trash_action("list", [])

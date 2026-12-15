@@ -78,11 +78,13 @@ def purge(db, vault, ids):
             row = conn.execute("SELECT * FROM scout_trash WHERE id=? AND vault=?", (key, str(vault))).fetchone()
             if row is None:
                 raise ValueError("回收记录已变化")
-            files.extend(source for source, _ in _paths(vault, row, allow_missing=True))
+            manifest = json.loads(row["files"])
+            for source, dest in _paths(vault, row, allow_missing=True):
+                files.append((source, manifest[str(dest.relative_to(vault))]))
         # Only unlink verified files. Missing files allow retry after interrupted cleanup.
-        for source in files:
-            if source.resolve() != source:
-                raise ValueError("回收路径已变化")
+        for source, digest in files:
+            if source.resolve() != source or not source.is_file() or _digest(source) != digest:
+                raise ValueError("回收文件已变化")
             source.unlink()
             _cleanup(source, vault / ".trash")
         conn.executemany("DELETE FROM scout_trash WHERE id=?", [(i,) for i in ids])
