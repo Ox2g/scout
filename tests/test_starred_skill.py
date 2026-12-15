@@ -122,8 +122,12 @@ for bad in ["http://mp.weixin.qq.com/s/abc123","https://mp.weixin.qq.com.bad/s/a
 final class Replay: MirrorDriver {
   var article = 0, stars = 0, scrolls = 0, copies = 0
   var state = "list", failure = ""
+  var transitions = Set<String>()
   var output = [String]()
   func read() -> [Label] {
+    if failure == "transition" && transitions.insert(state+String(stars)).inserted {
+      return [Label(x:340,y:780,t:"提示遮挡")]
+    }
     let header = Label(x:73,y:194,t:"星标")
     if state == "jump" { return [header] }
     if state == "list" {
@@ -181,6 +185,10 @@ for n in 1...12 {
   let done = try! batch(n,m)
   precondition(done == n && m.stars == n && m.scrolls == n && m.copies == n)
 }
+let transition = Replay()
+transition.failure = "transition"
+let stable = try! batch(1,transition)
+precondition(stable==1 && transition.stars==1)
 let slow = Replay()
 slow.failure = "slow"
 let delayed = try! batch(1,slow)

@@ -149,7 +149,7 @@ func top(_ m: MirrorDriver) throws -> Row? {
   var previous = ""
   for attempt in 0...16 {
     let a = m.read()
-    if !isList(a) && attempt < 2 { m.wait(450); continue }
+    if !isList(a) && attempt < 5 { m.wait(450); continue }
     guard isList(a) else { throw Halt("未返回星标列表") }
     if a.contains(where: { ["暂无星标", "暂无星标内容", "暂无星标文章"].contains($0.t) }) { return nil }
     if let row = firstRow(a) {
@@ -166,6 +166,15 @@ func top(_ m: MirrorDriver) throws -> Row? {
 }
 
 func batch(_ count: Int, _ m: MirrorDriver, output: URLFile? = nil) throws -> Int {
+  func settled(_ ready: ([Label]) -> Bool) -> [Label] {
+    var a = m.read()
+    for _ in 0..<3 {
+      if ready(a) { break }
+      m.wait(550)
+      a = m.read()
+    }
+    return a
+  }
   var row = try top(m)
   var seen = Set<String>()
   var skipped = Set<String>()
@@ -176,7 +185,7 @@ func batch(_ count: Int, _ m: MirrorDriver, output: URLFile? = nil) throws -> In
     guard !skipped.contains(normalized(key)) else { throw Halt("已删除文章仍在首行") }
     m.tap(current.y == 425 ? 165 : 300, current.y)
     m.wait(1650)
-    let article = m.read()
+    let article = settled { matches(key,$0) }
     if !isList(article),
       article.contains(where: { $0.t == "该内容已被发布者删除" && abs($0.y - 477) < 30 && abs($0.x - 340) < 60 }),
       !article.contains(where: { (235...390).contains($0.y) })
@@ -194,14 +203,14 @@ func batch(_ count: Int, _ m: MirrorDriver, output: URLFile? = nil) throws -> In
       menu(labels) && (photo || matches(key, labels))
     }
     m.tap(620, 194)
-    var a = m.read()
+    var a = settled(sameMenu)
     guard sameMenu(a) else { throw Halt("未确认当前文章已星标") }
     for _ in 0..<3 {
       if copyX(a) != nil { break }
       guard sameMenu(a), has(a, "浮窗", 1260, 1320) else { throw Halt("未找到工具行") }
       m.roll()
       m.wait(550)
-      a = m.read()
+      a = settled { sameMenu($0) && copyX($0) != nil }
     }
     guard let x = copyX(a), sameMenu(a), (49...629).contains(x)
     else { throw Halt("未定位复制链接") }
@@ -221,21 +230,21 @@ func batch(_ count: Int, _ m: MirrorDriver, output: URLFile? = nil) throws -> In
     seen.insert(url)
     try output?.append(url)
     m.emit("URL\t\(i+1)\t\(key)\t\(url)")
-    a = m.read()
+    a = settled { matches(key,$0) || (photo && menu($0)) }
     if photo && menu(a) {
       guard has(a, "取消", 1350, 1420) else { throw Halt("无法收起菜单") }
       m.tap(340, 1381)
-      a = m.read()
+      a = settled { matches(key,$0) }
     }
     guard matches(key, a) else { throw Halt("文章已变化") }
     if !menu(a) {
       guard !has(a, "取消", 1350, 1420) else { throw Halt("菜单状态异常") }
       m.tap(620, 194)
-      a = m.read()
+      a = settled(sameMenu)
     }
     guard sameMenu(a), m.clip() == url else { throw Halt("取消前校验失败") }
     m.tap(287, 1067)
-    let after = m.read()
+    let after = settled { matches(key,$0) }
     guard matches(key, after) else { throw Halt("取消后无法确认文章") }
     if has(after, "取消", 1350, 1420) { m.tap(340, 1381) }
     m.tap(49, 194)
