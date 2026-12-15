@@ -13,7 +13,7 @@ struct MainWindowView: View {
             articleListView
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
         } detail: {
-            detailPane
+            ReaderPane(vm: vm)
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -207,11 +207,7 @@ struct MainWindowView: View {
             } else {
                 List(vm.filteredArticles) { article in
                     articleRow(article)
-                        .listRowBackground(
-                            vm.selectedArticleID == article.id
-                                ? Color.accentColor.opacity(0.12)
-                                : Color.clear
-                        )
+                        .listRowBackground(SelectionBackground(vm: vm, id: article.id))
                 }
                 .listStyle(.inset)
             }
@@ -306,8 +302,21 @@ struct MainWindowView: View {
         .modifier(ArticleSummaryHover(article: article, vaultRoot: vm.vault.vaultRoot, vm: vm))
     }
 
-    @ViewBuilder
-    private var detailPane: some View {
+}
+
+private struct SelectionBackground: View {
+    let vm: AppViewModel
+    let id: String
+
+    var body: some View {
+        vm.selectedArticleID == id ? Color.accentColor.opacity(0.12) : Color.clear
+    }
+}
+
+private struct ReaderPane: View {
+    @ObservedObject var vm: AppViewModel
+
+    var body: some View {
         if vm.isComparing && vm.multiSelectedIDs.count >= 2 {
             ComparisonView(vm: vm)
         } else if let article = vm.selectedArticle {

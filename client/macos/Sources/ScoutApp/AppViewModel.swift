@@ -36,6 +36,12 @@ struct ArticleConfirmation: Identifiable {
     }
 }
 
+@Observable
+final class ReaderState {
+    var selectedID: String?
+    var document: LoadedArticleDocument?
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
     @Published var confirmation: ArticleConfirmation?
@@ -48,10 +54,17 @@ final class AppViewModel: ObservableObject {
     @Published var tags: [TagItem] = []
     @Published var criteria = ArticleFilterCriteria()
 
-    @Published var selectedArticleID: String?
+    private let reader = ReaderState()
+    private(set) var selectedArticleID: String? {
+        get { reader.selectedID }
+        set { reader.selectedID = newValue }
+    }
     @Published var multiSelectedIDs: Set<String> = []
     @Published var isComparing: Bool = false
-    @Published var loadedDocument: LoadedArticleDocument?
+    private(set) var loadedDocument: LoadedArticleDocument? {
+        get { reader.document }
+        set { reader.document = newValue }
+    }
     @Published var statusBanner: String?
     @Published var errorMessage: String?
 
@@ -201,7 +214,7 @@ final class AppViewModel: ObservableObject {
 
     func selectArticle(_ article: ArticleRecord) {
         selectedArticleID = article.id
-        isComparing = false
+        if isComparing { isComparing = false }
         loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: article)
         if let store {
             let eventType = openedArticleIDs.contains(article.id) ? "article_revisit" : "article_open"

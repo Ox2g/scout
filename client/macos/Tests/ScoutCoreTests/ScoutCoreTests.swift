@@ -4,6 +4,27 @@ import XCTest
 @testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
+    @MainActor
+    func testSelectionDoesNotInvalidateArticleList() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let db = dir.appendingPathComponent("test.sqlite3")
+        try seedDatabase(at: db, vaultURL: dir)
+        let vm = AppViewModel(repoRoot: dir, launchVault: VaultSelection(
+            clippingsDirectory: dir.appendingPathComponent("Clippings"), databasePath: db.path),
+            vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
+        XCTAssertGreaterThan(vm.allArticles.count, 1)
+        var updates = 0
+        let token = vm.objectWillChange.sink { updates += 1 }
+        defer { token.cancel() }
+        for article in vm.allArticles {
+            vm.selectArticle(article)
+            XCTAssertEqual(vm.selectedArticleID, article.id)
+            XCTAssertEqual(vm.loadedDocument?.articleId, article.id)
+        }
+        XCTAssertEqual(updates, 0)
+    }
+
     private func makeTempDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("scout-macos-test-\(UUID().uuidString)", isDirectory: true)
