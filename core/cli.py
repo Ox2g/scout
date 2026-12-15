@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("migrate", help="Run SQLite migrations and seed defaults")
-    sub.add_parser("trash").add_argument("action", choices=["list", "recover"])
+    sub.add_parser("trash").add_argument("action", choices=["list", "recover", "purge"])
     scan = sub.add_parser("scan", help="Sync Clippings and fill missing tags, summaries and recommendations")
     scan.add_argument("--counts-only", action="store_true", help="Return compact scan counts for the desktop app")
     article = sub.add_parser("article", help="Manage articles using selection snapshots on stdin (JSON)")
@@ -128,7 +128,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "list":
                 print(json.dumps(trash.entries(db, cfg.vault_root)))
             else:
-                trash.recover(db, cfg.vault_root, json.load(sys.stdin))
+                operation = trash.recover if args.action == "recover" else trash.purge
+                operation(db, cfg.vault_root, json.load(sys.stdin))
                 print(json.dumps({"status": "ok"}))
             return 0
         except (ValueError, OSError, sqlite3.Error) as exc:

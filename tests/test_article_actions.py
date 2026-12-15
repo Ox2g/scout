@@ -15,6 +15,32 @@ from core.writer import ClippingWriter
 
 
 class ArticleActions(unittest.TestCase):
+    def test_purge_checks_snapshot_and_leaves_unowned_files_alone(self):
+        self.assertEqual(self.act("delete", *self.rows()), 0)
+        _, entries = self.trash_action("list", [])
+        batch = self.vault / ".trash" / entries[0]["id"]
+        note = batch / "Clippings" / self.file.name
+        unrelated = batch / "Clippings" / "other.md"
+        unrelated.write_text("other")
+        outsider = batch.parent / ("Scout-" + "1" * 32)
+        outsider.mkdir()
+        (outsider / "other.md").write_text("other")
+        ids = [batch.name]
+        self.assertNotEqual(self.trash_action("purge", ids + [outsider.name])[0], 0)
+        self.assertTrue(note.is_file())
+        note.write_text("changed")
+        self.assertNotEqual(self.trash_action("purge", ids)[0], 0)
+        note.unlink()
+        note.symlink_to(unrelated)
+        self.assertNotEqual(self.trash_action("purge", ids)[0], 0)
+        note.unlink()
+        note.write_text(self.original)
+        self.assertEqual(self.trash_action("purge", ids)[0], 0)
+        self.assertFalse(note.exists())
+        self.assertEqual(unrelated.read_text(), "other")
+        self.assertEqual((outsider / "other.md").read_text(), "other")
+        self.assertEqual(self.trash_action("list", []), (0, []))
+
     def trash_action(self, action, ids):
         args = ["--vault", str(self.vault), "--db", str(self.db.db_path),
                 "--log-dir", str(self.root / "logs"), "trash", action]
