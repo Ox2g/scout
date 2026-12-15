@@ -212,6 +212,77 @@ func stop(_ message: String) -> Never {
   exit(1)
 }
 
+func ocrFrame(_ image: CGImage) -> CGImage? {
+  if image.width == 680 && image.height == 1500 { return image }
+  guard image.width == 340, image.height == 750,
+    let ctx = CGContext(data: nil, width: 680, height: 1500, bitsPerComponent: 8,
+      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+  ctx.interpolationQuality = .high
+  ctx.draw(image, in: CGRect(x: 0, y: 0, width: 680, height: 1500))
+  return ctx.makeImage()
+}
+
+// 单倍镜像中链条的二值轮廓。中心相对菜单槽位有半个图标以内的偏移。
+let chainMask: [[Bool]] = {
+  var mask = Array(repeating: Array(repeating: false, count: 27), count: 27)
+  let rows = ["18-20","16-21","15-16 22","14-15 22","13-14 22","12-13 22",
+    "12 20-21","11-12 19-20","11-12 16 18","12 16","7-8 12 16","6-7 16",
+    "5-6 15-16","5-6 14-15","5-6 13-14","5-6 12-13","6 11-12","6-11","8-9"]
+  for (i,row) in rows.enumerated() {
+    for span in row.split(separator: " ") {
+      let ends = span.split(separator: "-").compactMap { Int($0) }
+      for x in ends.first!...ends.last! { mask[i+4][x] = true }
+    }
+  }
+  return mask
+}()
+
+func chainSlot(_ dark: (Int,Int) -> Bool) -> Int? {
+  var result: Int?
+  for slot in [78,183,288,392,497,602] {
+    search: for dx in -11...11 {
+      var errors = 0
+      for y in 0..<27 {
+        for x in 0..<27 where dark(slot/2+dx+x-13, 600+y) != chainMask[y][x] {
+          errors += 1
+          if errors > 31 { continue search }
+        }
+      }
+      guard result == nil else { return nil }
+      result = slot
+      break
+    }
+  }
+  return result
+}
+
+func miniMenu(_ image: CGImage, _ labels: [Label]) -> [Label] {
+  var out = labels.filter { !($0.y > 1100 && normalized($0.t) == "已星标") }
+  guard has(labels,"取消",1350,1420) || labels.contains(where: { abs($0.y-1131)<15 })
+  else { return out }
+  let bitmap = NSBitmapImageRep(cgImage: image)
+  func color(_ x:Int, _ y:Int) -> NSColor? {
+    bitmap.colorAt(x:x,y:y)?.usingColorSpace(.deviceRGB)
+  }
+  // 检查蓝色实心区域，空心星标不能通过。
+  let blue = (141...146).flatMap { x in (531...536).compactMap { color(x,$0) } }
+    .filter { $0.blueComponent > 0.78 && $0.redComponent < 0.53 && $0.greenComponent > 0.48 }
+  guard blue.count >= 30 else { return out }
+  out.append(Label(x:287,y:1131,t:"已星标"))
+  out.removeAll { (1260...1320).contains($0.y) && $0.t.contains("复制链接") }
+  let pixels = (600...626).map { y in (0..<340).map { x in
+    (color(x,y)?.redComponent ?? 1) < 0.65
+  }}
+  if let x = chainSlot({ pixels[$1-600][$0] }) {
+    out.append(Label(x:x,y:1292,t:"复制链接"))
+  } else if labels.contains(where: { $0.x<115 && abs($0.y-1292)<20 &&
+      ["浮窗","浮室","深室"].contains($0.t) }) {
+    out.append(Label(x:78,y:1292,t:"浮窗"))
+  }
+  return out
+}
+
 func recognize(_ image: CGImage) -> [Label] {
   let req = VNRecognizeTextRequest()
   req.recognitionLanguages = ["zh-Hans", "en-US"]
@@ -379,10 +450,11 @@ final class MacMirror: MirrorDriver, FocusControl {
     } catch { stop("无法截图") }
     let image = NSImage(contentsOf: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
     try? FileManager.default.removeItem(at: path)
-    guard p.terminationStatus == 0, let image, image.width == 680, image.height == 1500 else {
-      stop("需要 680 × 1500 镜像截图")
+    guard p.terminationStatus == 0, let image, let frame = ocrFrame(image) else {
+      stop("需要 340 × 750 或 680 × 1500 镜像截图")
     }
-    return recognize(image)
+    let labels = recognize(frame)
+    return image.width == 340 ? miniMenu(image, labels) : labels
   }
   func pos(_ x: Int, _ y: Int) -> CGPoint {
     CGPoint(x: r.minX + CGFloat(x) / 2, y: r.minY + CGFloat(y) / 2)

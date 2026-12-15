@@ -17,6 +17,29 @@ class StarredSkill(unittest.TestCase):
                 input=SCRIPT.read_text() + "\n" + cases, text=True, check=True,
             )
 
+    def test_mini(self):
+        self.swift(r"""
+let ctx = CGContext(data:nil,width:340,height:750,bitsPerComponent:8,bytesPerRow:0,
+    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+ctx.setFillColor(CGColor.white)
+ctx.fill(CGRect(x:0,y:0,width:340,height:750))
+let image = ctx.makeImage()!
+precondition(ocrFrame(image)?.width == 680)
+precondition(ocrFrame(image.cropping(to:CGRect(x:0,y:0,width:340,height:700))!) == nil)
+precondition(!menu(miniMenu(image,[Label(x:287,y:1131,t:"已星标")])))
+for delta in -10...10 {
+  let center=196+delta
+  let q=chainMask
+  let x=chainSlot { x,y in
+    let dx=x-center+13, dy=y-613+13
+    return (0..<27).contains(dx) && (0..<27).contains(dy) && q[dy][dx]
+  }
+  precondition(x==392)
+}
+precondition(chainSlot {_,_ in true} == nil)
+precondition(chainSlot {_,_ in false} == nil)
+""")
+
     def test_recognition(self):
         self.swift(r"""
 precondition(matches("从等设计生产级 Multi-Agent Harnes…",[Label(x:300,y:280,t:"从零设计生产级 Multi-Agent Harness")]))
