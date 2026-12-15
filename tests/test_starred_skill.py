@@ -150,7 +150,10 @@ guard let row = firstRow(labels),row.title.contains("知识库") else {
 final class Fake: FocusControl {
   var events:[String] = []
   var idle = false, mirror = false, already = false, restored = true
-  func ready() -> Bool {events.append("idle");defer{idle = true};return idle}
+  var interrupt = false
+  func ready() -> Bool {
+    if interrupt && mirror { interrupt = false;return false }
+    events.append("idle");defer{idle = true};return idle}
   func pause(){ events.append("pause") }
   func acquire() throws -> Bool {events.append("activate");mirror = true;return !already}
   func release() -> Bool {
@@ -160,7 +163,12 @@ final class Fake: FocusControl {
 }
 let f = Fake()
 try! withFocus(f){f.events.append("tap")}
-precondition(f.events == ["idle","pause","idle","activate","tap","return"])
+precondition(f.events == ["idle","pause","idle","activate","idle","tap","return"])
+f.mirror = false
+f.interrupt = true
+f.events = []
+try! withFocus(f){f.events.append("tap")}
+precondition(f.events.filter{$0=="tap"}.count == 1 && f.events.filter{$0=="return"}.count == 2)
 f.already = true
 try! withFocus(f){f.events.append("roll")}
 precondition(f.events.last == "roll")
@@ -169,6 +177,10 @@ do {try withFocus(f){throw Halt("changed")};fatalError()}catch{}
 precondition(f.events.last == "return")
 try! withFocus(f){f.mirror = false}
 precondition(f.events.last == "respect-switch")
+try! withFocus(f,settle:{f.events.append("background")}) {f.events.append("scroll")}
+precondition(f.events.suffix(3) == ["scroll","return","background"])
+precondition(keyboardReady(0.5, []) && !keyboardReady(0.49, []))
+precondition(!keyboardReady(1, [.maskCommand]))
 f.restored = false
 do {try withFocus(f){};fatalError()}catch{}
 """)

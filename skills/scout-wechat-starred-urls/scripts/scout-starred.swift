@@ -195,41 +195,127 @@ protocol FocusControl: AnyObject {
   func release() -> Bool
 }
 
-func withFocus(_ focus: FocusControl, _ action: () throws -> Void) throws {
+func withFocus(_ focus: FocusControl, settle: () -> Void = {}, _ action: () throws -> Void) throws {
   for _ in 0..<300 {
     guard focus.ready() else {
       focus.pause()
       continue
     }
     let borrowed = try focus.acquire()
+    if !focus.ready() {
+      if borrowed && !focus.release() { throw Halt("未能确认原窗口焦点已恢复") }
+      focus.pause()
+      continue
+    }
     let result = Result { try action() }
     if borrowed && !focus.release() { throw Halt("未能确认原窗口焦点已恢复") }
-    return try result.get()
+    try result.get()
+    settle()
+    return
   }
   throw Halt("等待键盘空闲超时")
 }
 
-final class MacMirror: MirrorDriver {
+func keyboardReady(_ seconds: Double, _ flags: CGEventFlags) -> Bool {
+  seconds >= 0.5
+    && flags.intersection([
+      .maskCommand, .maskAlternate, .maskShift, .maskControl, .maskSecondaryFn,
+    ]).isEmpty
+}
+
+final class MacMirror: MirrorDriver, FocusControl {
   let app: NSRunningApplication
   var r = CGRect.zero
   var id = 0
+  private var previous: NSRunningApplication?
+  private var savedWindow: AXUIElement?
+  private var started: Double = 0
+  private var now: Double { ProcessInfo.processInfo.systemUptime }
+  private var front: NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
   init() {
     guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else { stop("需要辅助功能和屏幕录制权限") }
     guard
       let running = NSRunningApplication.runningApplications(
         withBundleIdentifier: "com.apple.ScreenContinuity"
-      ).first,
-      let bundle = running.bundleURL
+      ).first
     else { stop("请先打开 iPhone 镜像的微信星标列表") }
     app = running
+    guard let window = window() else { stop("未找到 340 × 750 点的镜像窗口") }
+    (r, id) = window
+  }
+  func ready() -> Bool {
+    let idle =
+      [CGEventType.keyDown, .keyUp, .flagsChanged].map {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+      }.min() ?? 0
+    return keyboardReady(idle, CGEventSource.flagsState(.combinedSessionState))
+  }
+  func pause() { wait(50) }
+  private func focused(_ target: NSRunningApplication) -> AXUIElement? {
+    let element = AXUIElementCreateApplication(target.processIdentifier)
+    AXUIElementSetMessagingTimeout(element, 0.2)
+    var value: CFTypeRef?
+    guard
+      AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &value)
+        == .success,
+      let value, CFGetTypeID(value) == AXUIElementGetTypeID()
+    else { return nil }
+    return (value as! AXUIElement)
+  }
+  private func activate(_ target: NSRunningApplication) -> Bool {
+    guard let url = target.bundleURL else { return false }
     let cfg = NSWorkspace.OpenConfiguration()
     cfg.activates = true
-    NSWorkspace.shared.openApplication(at: bundle, configuration: cfg) { _, _ in }
-    RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-    (r, id) = window()
-    guardWin()
+    NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in }
+    for _ in 0..<150 {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+      if front?.processIdentifier == target.processIdentifier { return true }
+    }
+    return false
   }
-  func window() -> (CGRect, Int) {
+  func acquire() throws -> Bool {
+    guard let current = front, unchanged else { throw Halt("镜像窗口已变化") }
+    if current.processIdentifier == app.processIdentifier { return false }
+    guard let original = focused(current), current.isActive, ready() else {
+      throw Halt("未确认当前窗口或键盘正在使用")
+    }
+    previous = current
+    savedWindow = original
+    guard activate(app) else { throw Halt("镜像激活失败") }
+    started = now
+    wait(110)
+    return true
+  }
+  func release() -> Bool {
+    guard let previous, let savedWindow else { return false }
+    if front?.processIdentifier == app.processIdentifier {
+      guard activate(previous) else { return false }
+    }
+    let duration = Int((now - started) * 1000)
+    wait(180)
+    guard front?.processIdentifier == previous.processIdentifier else { return false }
+    for _ in 0..<20 {
+      if let restored = focused(previous), CFEqual(restored, savedWindow) {
+        fputs("FOCUS \(duration) ms restored\n", stderr)
+        return true
+      }
+      wait(10)
+    }
+    return false
+  }
+  private var unchanged: Bool {
+    guard let current = window() else { return false }
+    return current == (r, id)
+  }
+  private func perform(_ ms: Int, _ body: () throws -> Void) {
+    do {
+      try withFocus(self, settle: { self.wait(ms) }) {
+        try body()
+        self.wait(95)
+      }
+    } catch let e as Halt { stop(e.reason) } catch { stop("焦点切换失败") }
+  }
+  func window() -> (CGRect, Int)? {
     let windows =
       CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
     for w in windows where (w[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier {
@@ -240,12 +326,12 @@ final class MacMirror: MirrorDriver {
         return (rect, number)
       }
     }
-    stop("未找到 340 × 750 点的镜像窗口")
+    return nil
   }
-  func guardWin() { guard app.isActive, window() == (r, id) else { stop("镜像窗口变化或失焦") } }
-  func wait(_ ms: Int) { usleep(useconds_t(ms * 1000)) }
+  func guardWin() throws { guard app.isActive, unchanged else { throw Halt("镜像窗口变化或失焦") } }
+  func wait(_ ms: Int) { RunLoop.main.run(until: Date().addingTimeInterval(Double(ms) / 1000)) }
   func read() -> [Label] {
-    guardWin()
+    guard unchanged else { stop("镜像窗口变化") }
     let path = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString + ".png")
     let p = Process()
@@ -265,55 +351,59 @@ final class MacMirror: MirrorDriver {
   func pos(_ x: Int, _ y: Int) -> CGPoint {
     CGPoint(x: r.minX + CGFloat(x) / 2, y: r.minY + CGFloat(y) / 2)
   }
-  func mouse(_ type: CGEventType, _ x: Int, _ y: Int) {
-    if type != .leftMouseUp { guardWin() }
+  func mouse(_ type: CGEventType, _ x: Int, _ y: Int) throws {
+    if type != .leftMouseUp { try guardWin() }
     CGEvent(
       mouseEventSource: nil, mouseType: type, mouseCursorPosition: pos(x, y), mouseButton: .left)!
       .post(tap: .cghidEventTap)
   }
   func tap(_ x: Int, _ y: Int) {
-    mouse(.mouseMoved, x, y)
-    wait(90)
-    mouse(.leftMouseDown, x, y)
-    wait(65)
-    mouse(.leftMouseUp, x, y)
-    wait(850)
+    perform(850) {
+      try mouse(.mouseMoved, x, y)
+      wait(35)
+      try mouse(.leftMouseDown, x, y)
+      wait(50)
+      try mouse(.leftMouseUp, x, y)
+    }
   }
   func roll() {
-    mouse(.mouseMoved, 340, 1225)
-    wait(180)
-    let ds: [Int32] = [
-      1, 3, 3, 1, 4, 1, 5, 6, 7, 8, 10, 10, 12, 12, 12, 11, 10, 9, 8, 7, 6, 6, 5, 4, 2, 2, 0,
-    ]
-    for (i, d) in ds.enumerated() {
-      guardWin()
-      let e = CGEvent(
-        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -d, wheel3: 0
-      )!
-      e.location = pos(340, 1225)
-      e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-      e.setIntegerValueField(
-        .scrollWheelEventScrollPhase, value: i == 0 ? 1 : i == ds.count - 1 ? 4 : 2)
-      e.post(tap: .cghidEventTap)
-      wait(5)
+    perform(1200) {
+      try mouse(.mouseMoved, 340, 1225)
+      wait(60)
+      let ds: [Int32] = [
+        1, 3, 3, 1, 4, 1, 5, 6, 7, 8, 10, 10, 12, 12, 12, 11, 10, 9, 8, 7, 6, 6, 5, 4, 2, 2, 0,
+      ]
+      for (i, d) in ds.enumerated() {
+        try guardWin()
+        let e = CGEvent(
+          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -d,
+          wheel3: 0
+        )!
+        e.location = pos(340, 1225)
+        e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        e.setIntegerValueField(
+          .scrollWheelEventScrollPhase, value: i == 0 ? 1 : i == ds.count - 1 ? 4 : 2)
+        e.post(tap: .cghidEventTap)
+        wait(5)
+      }
     }
-    wait(1200)
   }
   func up() {
-    mouse(.mouseMoved, 340, 740)
-    wait(180)
-    for i in 0...60 {
-      guardWin()
-      let e = CGEvent(
-        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: i == 60 ? 0 : 65,
-        wheel2: 0, wheel3: 0)!
-      e.location = pos(340, 740)
-      e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-      e.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : i == 60 ? 4 : 2)
-      e.post(tap: .cghidEventTap)
-      wait(6)
+    perform(950) {
+      try mouse(.mouseMoved, 340, 740)
+      wait(60)
+      for i in 0...60 {
+        try guardWin()
+        let e = CGEvent(
+          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: i == 60 ? 0 : 65,
+          wheel2: 0, wheel3: 0)!
+        e.location = pos(340, 740)
+        e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        e.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : i == 60 ? 4 : 2)
+        e.post(tap: .cghidEventTap)
+        wait(6)
+      }
     }
-    wait(950)
 
   }
   func clip() -> String {
