@@ -44,6 +44,8 @@ func titleMatches(_ title: String, _ labels: [Label]) -> Bool {
   // Vision 经常混淆英文大写 I 和小写 l。
   func key(_ text: String) -> String {
     normalized(text).replacingOccurrences(of: "al", with: "ai")
+      .replacingOccurrences(of: "从等设计", with: "从零设计")
+      .replacingOccurrences(of: "狂搅", with: "狂揽")
   }
   let target = key(title)
   guard target.count >= 3 else { return false }

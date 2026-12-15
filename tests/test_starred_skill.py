@@ -19,6 +19,9 @@ class StarredSkill(unittest.TestCase):
 
     def test_recognition(self):
         self.swift(r"""
+precondition(matches("从等设计生产级 Multi-Agent Harnes…",[Label(x:300,y:280,t:"从零设计生产级 Multi-Agent Harness")]))
+precondition(matches("狂搅46.3k Star Claude Code上下文",[Label(x:300,y:280,t:"狂揽46.3k Star Claude Code上下文")]))
+precondition(!matches("长标题文章第一部分数字1234567890",[Label(x:300,y:280,t:"长标题文章第一部分数字1234567891")]))
 for n in 1...1000 { precondition(countArg(["--count", String(n)]) == n) }
 for bad in ["", "-1", "0", "1.2", "3x", String(repeating:"9",count:32)] {
     precondition(countArg(["--count", bad]) == nil)
