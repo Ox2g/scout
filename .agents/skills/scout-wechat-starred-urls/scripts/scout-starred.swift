@@ -366,6 +366,17 @@ func keyboardReady(_ seconds: Double, _ flags: CGEventFlags) -> Bool {
     ]).isEmpty
 }
 
+func visibleTarget(_ windows:[[String:Any]], _ point:CGPoint, _ pid:Int32, _ display:CGRect) -> Bool {
+  for w in windows {
+    guard let b = w[kCGWindowBounds as String] as? NSDictionary,
+      let r = CGRect(dictionaryRepresentation:b), r.contains(point) else { continue }
+    if w[kCGWindowOwnerName as String] as? String == "Dock" && r == display { continue }
+    if (w[kCGWindowLayer as String] as? Int ?? 0) >= 1000 { continue }
+    return w[kCGWindowOwnerPID as String] as? Int32 == pid
+  }
+  return false
+}
+
 final class MacMirror: MirrorDriver, FocusControl {
   let app: NSRunningApplication
   var r = CGRect.zero
@@ -496,7 +507,12 @@ final class MacMirror: MirrorDriver, FocusControl {
     CGPoint(x: r.minX + CGFloat(x) / 2, y: r.minY + CGFloat(y) / 2)
   }
   func mouse(_ type: CGEventType, _ x: Int, _ y: Int) throws {
-    if type != .leftMouseUp { try guardWin() }
+    if type != .leftMouseUp {
+      try guardWin()
+      let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly,0) as? [[String:Any]] ?? []
+      guard visibleTarget(windows,pos(x,y),app.processIdentifier,CGDisplayBounds(CGMainDisplayID()))
+      else { throw Halt("目标被遮挡") }
+    }
     CGEvent(
       mouseEventSource: nil, mouseType: type, mouseCursorPosition: pos(x, y), mouseButton: .left)!
       .post(tap: .cghidEventTap)

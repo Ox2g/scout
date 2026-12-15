@@ -39,6 +39,17 @@ precondition((try? String(contentsOf:file,encoding:.utf8)) == a+"\nhttps://mp.we
 
     def test_mini(self):
         self.swift(r"""
+let point = CGPoint(x:120,y:120)
+let bounds = CGRect(x:30,y:30,width:300,height:300)
+func window(_ pid:Int32,_ name:String,_ frame:CGRect)->[String:Any] {
+  [kCGWindowBounds as String:frame.dictionaryRepresentation,kCGWindowOwnerPID as String:pid,
+   kCGWindowOwnerName as String:name]
+}
+let mirror = window(12,"mirror",bounds)
+let display = CGRect(x:0,y:0,width:1920,height:1080)
+precondition(visibleTarget([window(4,"Dock",display),mirror],point,12,display))
+precondition(!visibleTarget([window(5,"alert",bounds),mirror],point,12,display))
+precondition(!visibleTarget([],point,12,display))
 let ctx = CGContext(data:nil,width:340,height:750,bitsPerComponent:8,bytesPerRow:0,
     space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
 ctx.setFillColor(CGColor.white)
