@@ -46,7 +46,12 @@ ditto -c -k --keepParent skills/scout-tags runtime/skill-packages/scout-tags.zip
 ditto -c -k --keepParent skills/scout-wechat-batch runtime/skill-packages/scout-wechat-batch.zip
 ditto -c -k --keepParent skills/scout-wechat-starred-urls runtime/skill-packages/scout-wechat-starred-urls.zip
 ditto -c -k --keepParent skills/scout-x-bookmarks runtime/skill-packages/scout-x-bookmarks.zip
-ditto -c -k --keepParent skills/scout-official-research runtime/skill-packages/scout-official-research.zip
+stage="$(mktemp -d)/scout-official-research"
+mkdir -p "$stage/scripts"
+cp skills/scout-official-research/SKILL.md "$stage/"
+cp scripts/ops/official_research.py "$stage/scripts/"
+ditto -c -k --norsrc --keepParent "$stage" runtime/skill-packages/scout-official-research.zip
+unzip -t runtime/skill-packages/scout-official-research.zip
 ```
 
 在 WorkBuddy 打开「专家·技能·连接器 → 添加技能 → 上传技能」，逐个上传 ZIP。随后新建本地任务，把工作目录选为 Scout 源码根目录，并在对话中选择对应技能。 [WorkBuddy 本地技能说明](https://intl.cloud.tencent.com/zh/document/product/1316/84504)
