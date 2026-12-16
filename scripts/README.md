@@ -1,6 +1,6 @@
 # Scout 脚本清单
 
-**状态** `current` · 2026-12-12
+**状态** `current` · 2026-12-16
 
 本清单记录 `scripts/` 下全部受管脚本的职责与用法；实际执行入口以脚本本身为准。
 
@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | [verify_hosts.py](ops/verify_hosts.py) | 检测宿主安装路径，按四个宿主标签各跑一次离线收录。实际 skill 加载、浏览器访问和真实来源需另行现场验证 | [宿主测试](../tests/test_s07_host_adapters.py) |
 | [wechat_article_links.py](ops/wechat_article_links.py) | 只读微信文章请求键、页面头和分享记录。必须提供可见标题。`--format report` 分列标签候选和去重清单，`json` 仅返回唯一匹配项，`md` 用于预览。参见[批量技能](../skills/scout-wechat-batch/SKILL.md) | [提取测试](../tests/test_wechat_article_links.py) |
+| [official_research.py](ops/official_research.py) | 从根目录运行 `python3 -m scripts.ops.official_research`，只读查询官网目录和本机索引。可重复指定 `--source`，用 `--output` 写入私有临时目录的新 JSON 队列。重新运行可重建，队列不入库。参见[补录技能](../skills/scout-official-research/SKILL.md) | [查缺与续跑测试](../tests/test_official_research.py) |
 | [setup_acceptance_env.py](ops/setup_acceptance_env.py) | 生成合成 Obsidian 和 SQLite，或复用同路径下带有效标记的样本 | [验收脚本测试](../tests/test_acceptance_setup.py) |
 | [build_macos_app.sh](ops/build_macos_app.sh) | 编译并装配含系统图标的 `Scout.app`，输出应用包路径 | [验收脚本测试](../tests/test_acceptance_setup.py) |
 | [launch_acceptance_app.sh](ops/launch_acceptance_app.sh) | 创建或复用隔离样本、构建并启动 `Scout.app` | [验收脚本测试](../tests/test_acceptance_setup.py) |
