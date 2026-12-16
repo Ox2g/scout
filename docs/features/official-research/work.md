@@ -1,6 +1,6 @@
 # 官方研究补录
 
-状态：implemented，待人工验收
+状态：implemented，用户已确认验收
 
 | ID | 依赖 | 验收与验证 |
 | --- | --- | --- |
@@ -9,6 +9,8 @@
 | R3 | R2 | Agent 通过 scout-clip 逐篇阅读、总结和写入。验证技能入口、交接说明与 Python 回归，不写真实库 |
 
 ## 2026-12-16 验证
+
+- 验收复测包含 WorkBuddy 包内脚本入口，Python 3.12 全量 131 项通过，含专项 13 项。已安装的技能和脚本与维护源一致，从主目录运行包内脚本在隔离空库查到 DeepSeek 47 条。
 
 - R1 通过。[官网索引脚本](../../../scripts/ops/official_research.py)以独立空库跑完 15 项，errors 为空。Anthropic 239，OpenAI 349，DeepMind 745，Gemini 421，DeepSeek 47。DeepMind 与 Gemini 重合 41，合计 1,760 个唯一网址。数量随官网更新变化，含论文、模型卡与动态。
 - R2 通过。[专项测试](../../../tests/test_official_research.py)使用合成 HTML、临时 Vault、SQLite 和日志目录，验证生成队列、CLI 保存、再次查缺跳过，以及本地文件缺失后的恢复。
