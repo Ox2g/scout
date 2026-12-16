@@ -1,8 +1,10 @@
 # Skill 安装与使用
 
-**状态** `current` · 2026-12-15
+**状态** `current` · 2026-12-16
 
 ## 准备
+
+[`scout-official-research`](../../skills/scout-official-research/SKILL.md) 通过[官网索引脚本](../../scripts/ops/official_research.py)查缺，再调用 scout-clip 补录。需要 Python 3.11+、curl 和对应版本的 Scout 源码。示例「用 scout-official-research 补录 Anthropic 和 OpenAI 缺失的文章」。只检查时明确说「只查缺」。
 
 [`scout-x-bookmarks`](../../skills/scout-x-bookmarks/SKILL.md) 读取 X「历史 → 书签」，可以只列链接、只查缺或补录。补录需要同时准备 `scout-clip`、已登录的浏览器和能将正文 HTML 交给本地 CLI 的宿主。不能调用另一技能时，直接读取 [scout-clip 维护源](../../skills/scout-clip/SKILL.md)。
 
@@ -12,11 +14,11 @@
 
 ## Codex、Antigravity 和 DeepSeek Harness
 
-这三个 Agent 都支持在当前项目的 `.agents/skills` 中查找技能。运行一次以下命令即可为该项目准备五份技能。已有同名目录会直接复用。
+这三个 Agent 都支持在当前项目的 `.agents/skills` 中查找技能。运行一次以下命令即可为该项目准备六份技能。已有同名目录会直接复用。
 
 ```bash
 mkdir -p .agents/skills
-for skill in scout-clip scout-tags scout-wechat-batch scout-wechat-starred-urls scout-x-bookmarks; do
+for skill in scout-clip scout-tags scout-wechat-batch scout-wechat-starred-urls scout-x-bookmarks scout-official-research; do
   destination=".agents/skills/$skill"
   if [ ! -e "$destination" ] && [ ! -L "$destination" ]; then
     cp -R "skills/$skill" "$destination"
@@ -27,7 +29,7 @@ done
 
 - **Codex**：在 Scout 项目开新对话，输入 `$` 搜索技能，或直接点名 `$scout-clip`。 [Codex 技能文档](https://developers.openai.com/codex/skills)
 - **Antigravity**：在 Scout 本机项目开新会话，在输入框搜索 `/scout-clip`。个人级技能目录为 `~/.gemini/config/skills`。 [Antigravity 技能文档](https://antigravity.google/docs/skills/)
-- **DeepSeek Harness**：选择 Scout 为本地工作区，重新打开会话，在技能列表中找 `scout-clip`、`scout-tags`、`scout-wechat-batch`、`scout-wechat-starred-urls` 和 `scout-x-bookmarks`。它也支持项目级 `.dsh/skills`。 [DeepSeek Harness 技能目录](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/skills.md#local-discovery-priority)
+- **DeepSeek Harness**：选择 Scout 为本地工作区，重新打开会话，在技能列表中找 `scout-clip`、`scout-tags`、`scout-wechat-batch`、`scout-wechat-starred-urls`、`scout-x-bookmarks` 和 `scout-official-research`。它也支持项目级 `.dsh/skills`。 [DeepSeek Harness 技能目录](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/skills.md#local-discovery-priority)
 
 ## 已有安装的更新
 
@@ -44,13 +46,19 @@ ditto -c -k --keepParent skills/scout-tags runtime/skill-packages/scout-tags.zip
 ditto -c -k --keepParent skills/scout-wechat-batch runtime/skill-packages/scout-wechat-batch.zip
 ditto -c -k --keepParent skills/scout-wechat-starred-urls runtime/skill-packages/scout-wechat-starred-urls.zip
 ditto -c -k --keepParent skills/scout-x-bookmarks runtime/skill-packages/scout-x-bookmarks.zip
+stage="$(mktemp -d)/scout-official-research"
+mkdir -p "$stage/scripts"
+cp skills/scout-official-research/SKILL.md "$stage/"
+cp scripts/ops/official_research.py "$stage/scripts/"
+ditto -c -k --norsrc --keepParent "$stage" runtime/skill-packages/scout-official-research.zip
+unzip -t runtime/skill-packages/scout-official-research.zip
 ```
 
 在 WorkBuddy 打开「专家·技能·连接器 → 添加技能 → 上传技能」，逐个上传 ZIP。随后新建本地任务，把工作目录选为 Scout 源码根目录，并在对话中选择对应技能。 [WorkBuddy 本地技能说明](https://intl.cloud.tencent.com/zh/document/product/1316/84504)
 
 ## 试用与验证
 
-安装后在新会话中先确认能看到五个技能名，再用下面的方式发出任务。应在模型的处理记录里看到相应技能被加载。
+安装后在新会话中先确认能看到六个技能名，再用下面的方式发出任务。应在模型的处理记录里看到相应技能被加载。
 
 - X 书签「用 scout-x-bookmarks 检查我的 X 书签前 5 条，只列缺失项。」确认能读取对应账号的主帖后，可用「用 scout-x-bookmarks 把我的 X 书签全部查重并补录到 Scout。」再次运行应跳过已收录项。
 
