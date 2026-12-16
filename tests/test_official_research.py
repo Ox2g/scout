@@ -6,6 +6,26 @@ from scripts.ops import official_research as research
 
 
 class OfficialResearchTests(unittest.TestCase):
+    def test_workbuddy_package_runs_from_scout_root(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        skill = (root / "skills/scout-official-research/SKILL.md").read_text()
+        self.assertIn('PYTHONPATH="$PWD" python3 "$SKILL_DIR/scripts/official_research.py"', skill)
+        with tempfile.TemporaryDirectory() as tmp:
+            import sys
+            import shutil
+            script = Path(tmp) / "scripts/official_research.py"
+            script.parent.mkdir()
+            shutil.copyfile(root / "scripts/ops/official_research.py", script)
+            result = subprocess.run([sys.executable, "-B", str(script), "--help"], cwd=root,
+                                    env={**os.environ, "PYTHONPATH": str(root)},
+                                    capture_output=True, text=True, check=True)
+            self.assertIn("--source", result.stdout)
+
     def test_skill_documents_actual_command_and_clip_dependency(self):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]

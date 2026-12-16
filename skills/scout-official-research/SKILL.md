@@ -9,7 +9,15 @@ description: 自动遍历 Anthropic、OpenAI、Google DeepMind、Gemini 和 Deep
 
 ## 1. 生成本轮缺失队列
 
-从有 `scripts/ops/official_research.py` 的 Scout 源码根目录执行。使用同一 Python 3.11+ 和 curl。先从目标 Scout 工作区用 `python3 -c 'from core.config import load_config; print(load_config())'` 读取实际配置，核实 Vault 和索引对应。特别是隔离 worktree 不继承主仓库 runtime，切勿将默认空库误作个人库。将目标的 vault_root（Clippings 的父目录）和 db_path 分别用于下列 VAULT、DB。新建本机私有临时目录（mktemp -d），以其下尚不存在的 queue.json 为 QUEUE。所有变量按实值安全传参。
+从包含 `core/` 的 Scout 源码根目录执行。使用同一 Python 3.11+ 和 curl。先从目标 Scout 工作区用 `python3 -c 'from core.config import load_config; print(load_config())'` 读取实际配置，核实 Vault 和索引对应。特别是隔离 worktree 不继承主仓库 runtime，切勿将默认空库误作个人库。将目标的 vault_root（Clippings 的父目录）和 db_path 分别用于下列 VAULT、DB。新建本机私有临时目录（mktemp -d），以其下尚不存在的 queue.json 为 QUEUE。所有变量按实值安全传参。
+
+WorkBuddy 使用包内脚本。将 SKILL_DIR 设为本技能 SKILL.md 所在目录（本机通常为 `$HOME/.workbuddy/skills/scout-official-research`），HOST 设为 `workbuddy`。先核实 Python 版本，若系统默认版本过低，所有命令统一改用可用的 Python 3.11+。
+
+```bash
+PYTHONPATH="$PWD" python3 "$SKILL_DIR/scripts/official_research.py" --vault "$VAULT" --db "$DB" --output "$QUEUE"
+```
+
+其他宿主使用仓库脚本。两种入口只运行一个。
 
 ```bash
 python3 -m scripts.ops.official_research --vault "$VAULT" --db "$DB" --output "$QUEUE"
