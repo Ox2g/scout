@@ -13,6 +13,7 @@
 | `skills/scout-clip/` | 面向各 Agent 的链接收录、概要、打标与个性化推荐流程 | 计划 |
 | `skills/scout-tags/` | 对话建类、规则迭代、历史重分类与结果核对 | 计划 |
 | `skills/scout-wechat-batch/` | 按标签栏可见标题批量恢复微信内置浏览器里的公众号文章，逐篇查重、抓正文并收录 | 已建立 |
+| [`skills/scout-x-bookmarks/`](../../skills/scout-x-bookmarks/SKILL.md) | 从 X 历史页读取书签主帖，按原链接查重并调用 scout-clip 补录 | 已建立 |
 | `core/` | 本地共享逻辑，包括剪藏读写、索引、标签同步、反馈与策略版本管理，以及供 skill 调用的入口 | 计划 |
 | `core/migrations/` | SQLite 结构与版本迁移 | 计划 |
 | `client/macos/` | macOS 桌面应用，负责展示推荐、收集反馈、筛选、预览和概要对比 | 计划 |
