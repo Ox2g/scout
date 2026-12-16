@@ -1,6 +1,10 @@
 """Enumerate public research indexes for scout-clip without downloading article bodies."""
 import json
 import re
+import argparse
+from pathlib import Path
+from core.config import load_config
+from core.clipper import is_clipped
 import sqlite3
 import subprocess
 from functools import partial
@@ -236,3 +240,28 @@ def collect(readers, clipped):
             errors[row["url"]] = str(exc)
     return {"counts": counts, "unique": len(rows), "existing": existing,
             "missing": missing, "errors": errors}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", choices=GROUPS, action="append")
+    parser.add_argument("--vault")
+    parser.add_argument("--db")
+    parser.add_argument("--output", type=Path, help="New local JSON queue, never overwrite")
+    args = parser.parse_args(argv)
+    if bool(args.vault) != bool(args.db):
+        parser.error("provide --vault and --db together")
+    cfg = load_config(vault_root=args.vault, db_path=args.db)
+    readers = sources(args.source or GROUPS, fetch_index)
+    result = collect(readers, partial(is_clipped, cfg.db_path, cfg.vault_root))
+    result["missing_count"] = len(result["missing"])
+    if args.output:
+        with args.output.open("x", encoding="utf-8") as out:
+            json.dump(result, out, ensure_ascii=False, indent=2)
+        del result["missing"]
+    print(json.dumps(result, ensure_ascii=False))
+    return 2 if result["errors"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

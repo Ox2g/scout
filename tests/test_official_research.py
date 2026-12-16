@@ -6,6 +6,36 @@ from scripts.ops import official_research as research
 
 
 class OfficialResearchTests(unittest.TestCase):
+    def test_queue_clip_then_rerun_skips_only_existing_files(self):
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from unittest.mock import patch
+        from core.cli import main as cli
+
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            options = ["--vault", tmp, "--db", str(root / "test.db")]
+            queue = root / "queue.json"
+            url = "https://openai.com/index/example/"
+            def discover():
+                with patch.object(research, "sources", return_value={"openai": lambda: [url, url]}):
+                    self.assertEqual(research.main(options + ["--output", str(queue)]), 0)
+                result = json.loads(queue.read_text())
+                queue.unlink()
+                return result
+            self.assertEqual(discover()["missing"][0]["url"], url)
+            html = root / "page.html"
+            html.write_text("<article><h1>研究示例</h1><p>" + "实验发现本文的读取方法可以复现。" * 12 + "</p></article>")
+            self.assertEqual(cli(options + ["--log-dir", str(root / "logs"), "clip", url,
+                                            "--html-file", str(html), "--summary", "实验可复现。"]), 0)
+            self.assertEqual(discover()["missing"], [])
+            article, = root.rglob("*.md")
+            self.assertIn("实验可复现", article.read_text())
+            article.unlink()
+            self.assertEqual(len(discover()["missing"]), 1)
+
     def test_partial_report_and_dedup_invariants(self):
         from itertools import permutations
         links = ["https://openai.com/index/a/", "https://openai.com/index/a?utm_source=x",
