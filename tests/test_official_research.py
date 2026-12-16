@@ -6,6 +6,15 @@ from scripts.ops import official_research as research
 
 
 class OfficialResearchTests(unittest.TestCase):
+    def test_skill_documents_actual_command_and_clip_dependency(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        skill = (root / "skills/scout-official-research/SKILL.md").read_text()
+        self.assertTrue(skill.startswith("---\nname: scout-official-research\ndescription:"))
+        for term in [*research.GROUPS, "-m scripts.ops.official_research", "scout-clip",
+                     "check-url", "--html-file", "--summary", "errors", "--vault", "--db"]:
+            self.assertIn(term, skill)
+
     def test_google_outbound_and_rejected_link_do_not_hide_later_posts(self):
         urls = ["https://developers.googleblog.com/en/post/", "https://example.org/external",
                 "https://deepmind.google/blog/later/"]
