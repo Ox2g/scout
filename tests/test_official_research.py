@@ -6,6 +6,28 @@ from scripts.ops import official_research as research
 
 
 class OfficialResearchTests(unittest.TestCase):
+    def test_partial_report_and_dedup_invariants(self):
+        from itertools import permutations
+        links = ["https://openai.com/index/a/", "https://openai.com/index/a?utm_source=x",
+                 "https://openai.com/index/b"]
+        for order in permutations(links):
+            report = research.collect({"one": lambda: order, "two": lambda: order,
+                                       "bad": lambda: ["https://example.org/x"]}, lambda u: False)
+            self.assertEqual(len(report["missing"]), 2)
+            self.assertEqual(list(report["errors"]), ["bad"])
+            self.assertTrue(all(r["sources"] == ["one", "two"] for r in report["missing"]))
+
+    def test_lookup_failure_is_never_queued(self):
+        def broken(url):
+            raise OSError("index unavailable")
+        report = research.collect({"source": lambda: ["https://openai.com/index/a/"]}, broken)
+        self.assertTrue(report["errors"])
+        self.assertEqual(report["missing"], [])
+
+    def test_source_selection(self):
+        self.assertEqual(len(research.sources(["anthropic"], None)), 8)
+        self.assertEqual(len(research.sources(["deepmind", "gemini"], None)), 5)
+
     def test_deepmind_pagination_ignores_footer_and_follows_outbound_cards(self):
         def fetch(url):
             last = url.endswith("/2/")

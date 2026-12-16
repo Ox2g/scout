@@ -1,6 +1,11 @@
 """Enumerate public research indexes for scout-clip without downloading article bodies."""
 import json
 import re
+import sqlite3
+import subprocess
+from functools import partial
+
+from core.frontmatter import normalize_url
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 
@@ -159,3 +164,75 @@ def gemini(fetch, path):
         url = base + nxt if nxt else None
     if len(seen) != total:
         raise ValueError("incomplete Gemini index")
+
+
+GROUPS = ("anthropic", "openai", "deepmind", "gemini", "deepseek")
+HOSTS = {"www.anthropic.com", "institute.anthropic.com", "openai.com",
+         "deploymentsafety.openai.com", "blog.google", "deepmind.google",
+         "www.deepseek.com", "arxiv.org", "github.com"}
+
+
+def fetch_index(url):
+    return subprocess.check_output([
+        "curl", "-q", "--proto", "=https", "--compressed", "-fsSL", "--max-redirs", "4",
+        "--max-time", "45", "--retry", "2", "--retry-max-time", "90", "--", url,
+    ], encoding="utf-8")
+
+
+def sources(groups, fetch):
+    result = {}
+    for group in groups:
+        if group in ("openai", "deepseek"):
+            result[group] = partial(openai if group == "openai" else deepseek, fetch)
+            continue
+        if group == "anthropic":
+            reader = anthropic
+            paths = ["research", "engineering", "science"] + [
+                "research/team/" + team for team in
+                ("alignment", "economics", "frontier-red-team", "interpretability", "societal-impacts")]
+        elif group == "gemini":
+            reader = gemini
+            paths = ["innovation-and-ai/models-and-research/gemini-models",
+                     "products-and-platforms/products/gemini"]
+            result["gemini/cards"] = partial(deepmind, fetch, "models/model-cards")
+        else:
+            reader = deepmind
+            paths = ["research/publications", "blog"]
+        for path in paths:
+            result[group + "/" + path.split("/")[-1]] = partial(reader, fetch, path)
+    return result
+
+
+def collect(readers, clipped):
+    rows = {}
+    errors = {}
+    counts = {}
+    for name, read in readers.items():
+        counts[name] = 0
+        try:
+            for url in read():
+                parts = urlsplit(url)
+                key = normalize_url(url)
+                if not key or parts.scheme != "https" or parts.netloc not in HOSTS or parts.path in ("", "/"):
+                    raise ValueError(f"unexpected article host/path: {parts.hostname}")
+                row = rows.setdefault(key, {"url": url, "sources": []})
+                if name not in row["sources"]:
+                    row["sources"].append(name)
+                counts[name] += 1
+            if not counts[name]:
+                raise ValueError("empty listing")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError,
+                subprocess.CalledProcessError) as exc:
+            errors[name] = str(exc)
+    missing = []
+    existing = 0
+    for row in rows.values():
+        try:
+            if clipped(row["url"]):
+                existing += 1
+            else:
+                missing.append(row)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            errors[row["url"]] = str(exc)
+    return {"counts": counts, "unique": len(rows), "existing": existing,
+            "missing": missing, "errors": errors}
