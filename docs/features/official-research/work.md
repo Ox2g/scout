@@ -1,9 +1,15 @@
 # 官方研究补录
 
-状态：planned
+状态：implemented，待人工验收
 
 | ID | 依赖 | 验收与验证 |
 | --- | --- | --- |
 | R1 | 无 | 从 OpenAI 双入口、Anthropic 总表与七分类、Google DeepMind 与 Gemini、DeepSeek 研究和动态枚举公开链接。离线样例验证翻页、异常与重复，在线只读对照数量 |
 | R2 | R1 | 按 Scout URL 查缺，保留多来源，失败显式报告。隔离库验证写入、重跑跳过和断点续跑 |
 | R3 | R2 | Agent 通过 scout-clip 逐篇阅读、总结和写入。验证技能入口、交接说明与 Python 回归，不写真实库 |
+
+## 2026-12-16 验证
+
+- R1 通过。[官网索引脚本](../../../scripts/ops/official_research.py)以独立空库跑完 15 项，errors 为空。Anthropic 239，OpenAI 349，DeepMind 745，Gemini 421，DeepSeek 47。DeepMind 与 Gemini 重合 41，合计 1,760 个唯一网址。数量随官网更新变化，含论文、模型卡与动态。
+- R2 通过。[专项测试](../../../tests/test_official_research.py)使用合成 HTML、临时 Vault、SQLite 和日志目录，验证生成队列、CLI 保存、再次查缺跳过，以及本地文件缺失后的恢复。
+- R3 已验证[技能入口](../../../skills/scout-official-research/SKILL.md)与依赖，Python 3.12 运行 `python3.12 -B -m unittest discover -s tests -t .` 共 130 项通过，含专项 12 项。现有 OCR 测试需要沙箱外系统 Vision。未执行个人库收录、新宿主会话加载和全量正文验证。交接时按[安装说明](../../ops/agent-skills.md)或直接读取技能维护源。
