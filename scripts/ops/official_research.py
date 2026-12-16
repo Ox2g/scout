@@ -1,6 +1,7 @@
 """Enumerate public research indexes for scout-clip without downloading article bodies."""
 import json
 import re
+from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 
 
@@ -81,3 +82,80 @@ def deepseek(fetch):
     if not papers or len(papers) != script.count("{date:"):
         raise ValueError("incomplete DeepSeek research index")
     yield from papers
+
+
+class GoogleIndex(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.main = False
+        self.links = []
+        self.tags = []
+        self.next_page = None
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "uni-latest-news-feed":
+            self.tags = [t["slug"] for t in json.loads(a["tag-slugs"])]
+        if tag == "main":
+            self.main = True
+        if self.main and tag == "a" and a.get("href"):
+            if a.get("aria-label") == "Next page":
+                self.next_page = a["href"]
+            elif ({"list-group__link", "card__overlay-link"} & set(a.get("class", "").split())
+                  or "/models/model-cards/gemini-" in a["href"]):
+                self.links.append(a["href"])
+
+    def handle_endtag(self, tag):
+        if tag == "main":
+            self.main = False
+
+
+def deepmind(fetch, path):
+    base = "https://deepmind.google"
+    url = f"{base}/{path}/"
+    number = 1
+    while True:
+        page = GoogleIndex(fetch(url))
+        cards = path == "models/model-cards"
+        links = [urljoin(base, link) for link in page.links
+                 if not cards or "/models/model-cards/gemini-" in link]
+        if not links:
+            raise ValueError("empty DeepMind listing")
+        yield from links
+        if cards or page.next_page == "#":
+            return
+        number += 1
+        if page.next_page != f"/{path}/page/{number}/":
+            raise ValueError("missing or unexpected DeepMind pagination")
+        url = base + page.next_page
+
+
+def gemini(fetch, path):
+    base = "https://blog.google"
+    tags = GoogleIndex(fetch(f"{base}/{path}/")).tags
+    if not tags:
+        raise ValueError("missing Gemini tags")
+    params = urlencode(dict(site_id=2, tags=",".join(tags), paginate=50, cursor=1))
+    url = base + "/api/v2/latest/?" + params
+    seen = set()
+    total = None
+    while url:
+        page = json.loads(fetch(url))
+        if total is None:
+            total = page["meta"]["total_count"]
+        if not page["results"] or page["meta"]["total_count"] != total:
+            raise ValueError("inconsistent Gemini page")
+        for row in page["results"]:
+            link = urljoin(base, row["url"])
+            if link in seen or len(seen) >= total:
+                raise ValueError("repeated Gemini page")
+            seen.add(link)
+            yield link
+        nxt = page["next_page"]
+        if nxt and not nxt.startswith("/api/v2/latest?"):
+            raise ValueError("unexpected Gemini pagination")
+        url = base + nxt if nxt else None
+    if len(seen) != total:
+        raise ValueError("incomplete Gemini index")

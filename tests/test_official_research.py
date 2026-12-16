@@ -6,6 +6,31 @@ from scripts.ops import official_research as research
 
 
 class OfficialResearchTests(unittest.TestCase):
+    def test_deepmind_pagination_ignores_footer_and_follows_outbound_cards(self):
+        def fetch(url):
+            last = url.endswith("/2/")
+            link = "/blog/end/" if last else "https://blog.google/post/"
+            nxt = "#" if last else "/blog/page/2/"
+            return (f'<main><a href="{link}" class=card__overlay-link></a>'
+                    f'<a aria-label="Next page" href="{nxt}"></a></main><a href="/blog/footer/">')
+        self.assertEqual(list(research.deepmind(fetch, "blog")), [
+            "https://blog.google/post/", "https://deepmind.google/blog/end/"])
+        with self.assertRaises(ValueError):
+            list(research.deepmind(lambda u: fetch("first"), "blog"))
+
+    def test_gemini_cursor_and_cards(self):
+        def fetch(url):
+            if "/api/" not in url:
+                return '<uni-latest-news-feed tag-slugs=\'[{"slug":"topic"}]\'>'
+            last = "cursor=2" in url
+            return json.dumps({"meta": {"total_count": 2}, "next_page": None if last else "/api/v2/latest?cursor=2",
+                               "results": [{"url": "/b/" if last else "/a/"}]})
+        self.assertEqual(list(research.gemini(fetch, "models")),
+                         ["https://blog.google/a/", "https://blog.google/b/"])
+        self.assertEqual(list(research.deepmind(lambda u: "<main><a href=/models/model-cards/gemini-a/></main>",
+                                                "models/model-cards")),
+                         ["https://deepmind.google/models/model-cards/gemini-a/"])
+
     def test_anthropic_includes_direct_links_and_later_pages(self):
         html = flight({"articleCount": 2, "initialPage": {"posts": [
             {"_id": "a", "linkedUrl": "/institute/a"}], "hasNextPage": True}})
