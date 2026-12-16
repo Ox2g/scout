@@ -6,6 +6,13 @@ from scripts.ops import official_research as research
 
 
 class OfficialResearchTests(unittest.TestCase):
+    def test_google_outbound_and_rejected_link_do_not_hide_later_posts(self):
+        urls = ["https://developers.googleblog.com/en/post/", "https://example.org/external",
+                "https://deepmind.google/blog/later/"]
+        report = research.collect({"blog": lambda: urls}, lambda u: False)
+        self.assertEqual([r["url"] for r in report["missing"]], urls[::2])
+        self.assertTrue(report["errors"])
+
     def test_queue_clip_then_rerun_skips_only_existing_files(self):
         import io
         import tempfile

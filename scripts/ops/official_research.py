@@ -172,6 +172,7 @@ def gemini(fetch, path):
 
 GROUPS = ("anthropic", "openai", "deepmind", "gemini", "deepseek")
 HOSTS = {"www.anthropic.com", "institute.anthropic.com", "openai.com",
+         "developers.googleblog.com", "antigravity.google", "research.google", "cloud.google.com",
          "deploymentsafety.openai.com", "blog.google", "deepmind.google",
          "www.deepseek.com", "arxiv.org", "github.com"}
 
@@ -218,12 +219,13 @@ def collect(readers, clipped):
                 parts = urlsplit(url)
                 key = normalize_url(url)
                 if not key or parts.scheme != "https" or parts.netloc not in HOSTS or parts.path in ("", "/"):
-                    raise ValueError(f"unexpected article host/path: {parts.hostname}")
+                    errors[name] = f"unexpected article host/path: {parts.hostname}"
+                    continue
                 row = rows.setdefault(key, {"url": url, "sources": []})
                 if name not in row["sources"]:
                     row["sources"].append(name)
                 counts[name] += 1
-            if not counts[name]:
+            if not counts[name] and name not in errors:
                 raise ValueError("empty listing")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError,
                 subprocess.CalledProcessError) as exc:
