@@ -18,6 +18,7 @@
 /.agents/skills/scout-clip
 /.agents/skills/scout-tags
 /.agents/skills/scout-wechat-batch
+/.agents/skills/scout-x-bookmarks
 
 # Agent-managed worktrees inside the repository
 /.agents/worktrees/
