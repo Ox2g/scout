@@ -1,11 +1,58 @@
 import Foundation
 import AppKit
+import SQLite3
 import SwiftUI
 import XCTest
 @testable import ScoutCore
 @testable import ScoutApp
 
 final class ScoutCoreTests: XCTestCase {
+    func testLibraryBenchmark() throws {
+        guard let path = ProcessInfo.processInfo.environment["SCOUT_BENCH_COPY"] else {
+            throw XCTSkip("Requires an isolated database copy")
+        }
+        let store = try SQLiteStore(dbPath: path)
+        let articles = try store.fetchArticles()
+        let facets = FacetIndex(articles)
+        func measureMS(_ name: String, _ work: () throws -> Int) rethrows {
+            var times: [Double] = []
+            var count = 0
+            for _ in 0..<21 {
+                let start = DispatchTime.now().uptimeNanoseconds
+                count = try work()
+                times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+            }
+            times.sort()
+            print("BENCH", name, count, times[10], times[19])
+        }
+        try measureMS("initial") { FacetIndex(try SQLiteStore(dbPath: path).fetchArticles()).results(articles, .init()).0.count }
+        try measureMS("reload") { try store.fetchArticles().count }
+        var c = ArticleFilterCriteria()
+        c.searchQuery = "Agent"
+        measureMS("title") { facets.results(articles, c).0.count }
+        c.searchQuery = ""
+        c.selectedTagNames = ["AI 智能体"]
+        measureMS("tags") { facets.results(articles, c).0.count }
+    }
+
+    func testLibraryOrderPlan() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("test.db")
+        try seedDatabase(at: path, vaultURL: dir.appendingPathComponent("vault"))
+        _ = try SQLiteStore(dbPath: path.path).fetchArticles()
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql = "EXPLAIN QUERY PLAN SELECT id FROM articles ORDER BY COALESCE(created_date,'') DESC, updated_at_utc DESC"
+        XCTAssertEqual(sqlite3_prepare_v2(db, sql, -1, &stmt, nil), SQLITE_OK)
+        var plan = ""
+        while sqlite3_step(stmt) == SQLITE_ROW { plan += String(cString: sqlite3_column_text(stmt, 3)) }
+        XCTAssertTrue(plan.contains("idx_articles_list"), plan)
+        XCTAssertFalse(plan.contains("TEMP B-TREE"))
+    }
     @MainActor
     func testFilterReadingPositionIsPerArticle() throws {
         let dir = try makeTempDir()
