@@ -9,7 +9,7 @@ from unittest.mock import patch
 from core.cli import main
 from core.clipper import ScoutClipper
 from core.db import ScoutDatabase
-from core.extractor import generate_grounded_chinese_summary
+from core.extractor import extract_ordinary_webpage, generate_grounded_chinese_summary
 from core.frontmatter import parse_markdown_document
 from tests.fixtures.synthetic_vault import TINY_PNG_BYTES
 
@@ -55,6 +55,17 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_void_tags_never_swallow_following_article_or_leak_footer(self):
+        for void in ("<img src='/logo'>", "<input>", "<br>", "<link>", "<meta/>", "<img/>"):
+            with self.subTest(void=void):
+                doc = extract_ordinary_webpage("https://example.org", f"""
+                    <nav><div>{void}菜单</div>更多导航</nav>
+                    <article><p>开头</p>{void}<p>结尾</p></article>外部广告""")
+                self.assertIn("开头", doc.body_markdown)
+                self.assertIn("结尾", doc.body_markdown)
+                self.assertNotIn("导航", doc.body_markdown)
+                self.assertNotIn("外部广告", doc.body_markdown)
+
     def test_check_url_distinguishes_empty_index_from_lookup_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

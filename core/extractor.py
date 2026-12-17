@@ -10,6 +10,8 @@ from urllib.parse import urljoin
 
 from core.writer import ImageAsset
 
+_VOID_TAGS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+
 _SKIP_TAGS = {"script", "style", "noscript", "nav", "footer", "aside", "svg", "iframe", "form", "button"}
 _NOISE_CLASS_OR_ID_RE = re.compile(
     r"(^|[\s_-])(comments?|comment-list|reply|replies|recommend|recommended|related|sidebar|breadcrumb|share-bar|who-to-follow|discover-more|more-posts|footer|navbar|nav-bar|cookie-banner)($|[\s_-])",
@@ -96,6 +98,13 @@ class _CleanMarkdownHTMLParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
         attrs_dict = {k.lower(): (v or "") for k, v in attrs}
+        paired = tag not in _VOID_TAGS
+        if self._skip_depth:
+            self._skip_depth += int(paired)
+            return
+        if tag in _SKIP_TAGS or self._is_noise_element(tag, attrs_dict):
+            self._skip_depth = int(paired)
+            return
 
         if tag == "meta":
             name = (attrs_dict.get("name") or attrs_dict.get("property") or "").lower()
@@ -118,7 +127,7 @@ class _CleanMarkdownHTMLParser(HTMLParser):
             self._in_title = True
             return
 
-        if self.target_container_id:
+        if self.target_container_id and paired:
             if not self._in_target and attrs_dict.get("id") == self.target_container_id:
                 self._in_target = True
                 self._target_depth = 1
@@ -126,20 +135,12 @@ class _CleanMarkdownHTMLParser(HTMLParser):
             if self._in_target:
                 self._target_depth += 1
 
-        if self._skip_depth > 0:
-            self._skip_depth += 1
-            return
-
-        if tag in _SKIP_TAGS or self._is_noise_element(tag, attrs_dict):
-            self._skip_depth = 1
-            return
-
         if tag == "article" and not self.target_container_id:
             self._article_found = True
             self._in_article = True
             self._article_depth = 1
             return
-        elif self._in_article:
+        elif self._in_article and paired:
             self._article_depth += 1
 
         if not self._in_target:
@@ -203,12 +204,14 @@ class _CleanMarkdownHTMLParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag == "title":
-            self._in_title = False
+        # HTMLParser also synthesizes end tags for XHTML-style <img/> etc.
+        if tag in _VOID_TAGS:
             return
-
         if self._skip_depth > 0:
             self._skip_depth -= 1
+            return
+        if tag == "title":
+            self._in_title = False
             return
 
         if self.target_container_id and self._in_target:
