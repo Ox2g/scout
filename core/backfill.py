@@ -58,7 +58,8 @@ def fill_missing(conn: sqlite3.Connection, tags: TagSyncService, article_id: str
     ).fetchall()
     if not any(not link["suppressed"] for link in links):
         removed = {link["name"] for link in links}
-        candidates = tags.classify_article(title=row["title"], summary=summary, body=parsed.body).tags
+        classification = tags.classify_article(title=row["title"], summary=summary, body=parsed.body)
+        candidates = classification.tags
         chosen = [name for name in (candidates or ["其他"]) if name not in removed
                   and not (removed and name == "其他")]
         if chosen:
@@ -66,7 +67,8 @@ def fill_missing(conn: sqlite3.Connection, tags: TagSyncService, article_id: str
     if updates:
         fields, digest = _write_missing(path, row["content_hash"], updates)
         if "tags" in updates:
-            tags.assign_article_tags(conn, article_id, chosen, now)
+            for name in chosen:
+                tags.assign_article_tags(conn, article_id, [name], now, rationale=classification.rationale[name])
             tags.sync_from_frontmatter(conn, article_id, updates["tags"], now)
         conn.execute(
             """UPDATE articles SET summary=?, summary_version=summary_version+?,

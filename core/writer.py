@@ -107,6 +107,7 @@ class ClippingPayload:
     tags: list[str] = field(default_factory=list)
     images: list[ImageAsset] = field(default_factory=list)
     source_type: str | None = None
+    tag_reasons: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -441,7 +442,12 @@ class ClippingWriter:
                 )
 
             if self.tag_assign_hook:
-                self.tag_assign_hook(conn, article_id, tags_list, now, source="agent_auto")
+                if payload.tag_reasons:
+                    for tag in tags_list:
+                        self.tag_assign_hook(conn, article_id, [tag], now, source="agent_auto",
+                                             rationale=payload.tag_reasons.get(tag, ""))
+                else:
+                    self.tag_assign_hook(conn, article_id, tags_list, now, source="agent_auto")
 
             conn.execute(
                 """

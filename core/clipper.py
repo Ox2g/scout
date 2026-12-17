@@ -262,6 +262,7 @@ class ScoutClipper:
         )
 
         chosen_tags = [tag for tag in (provided_tags or []) if tag.strip().lstrip("#").lower() not in ("", "clippings")]
+        reasons = {tag: "收录时指定" for tag in chosen_tags}
         if not chosen_tags:
             cls = self.tag_service.classify_article(
                 title=extracted.title,
@@ -269,6 +270,7 @@ class ScoutClipper:
                 body=extracted.body_markdown,
             )
             chosen_tags = cls.tags or ["其他"]
+            reasons = cls.rationale
 
         save_res = self.writer.save(
             ClippingPayload(
@@ -281,6 +283,7 @@ class ScoutClipper:
                 created_date=created_date or dt.date.today().isoformat(),
                 description=extracted.description,
                 tags=chosen_tags,
+                tag_reasons=reasons,
                 images=extracted.images,
                 source_type=extracted.source_type,
             ),
