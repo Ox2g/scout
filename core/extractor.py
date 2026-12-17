@@ -144,7 +144,7 @@ class _CleanMarkdownHTMLParser(HTMLParser):
 
         if tag == "main" and not self.target_container_id:
             self._in_main = True
-        if tag == "article" and not self.target_container_id:
+        if tag == "article" and not self.target_container_id and "card" not in attrs_dict.get("class", "").split():
             self._article_found = True
             self._in_article = True
             self._article_depth = 1

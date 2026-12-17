@@ -55,6 +55,13 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_inline_article_card_does_not_replace_main_text(self):
+        doc = extract_ordinary_webpage("https://example.org", """
+            <main><p>第一段</p><article class="card card--general">案例</article>
+            <p>末段</p></main>""")
+        for text in ("第一段", "案例", "末段"):
+            self.assertIn(text, doc.body_markdown)
+
     def test_navigation_only_is_retryable_even_with_summary_then_short_post_succeeds(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
