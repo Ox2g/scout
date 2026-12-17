@@ -16,6 +16,7 @@ final class ScoutCoreTests: XCTestCase {
             clippingsDirectory: dir.appendingPathComponent("Clippings"), databasePath: db.path),
             vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
         let window = MainWindowView(vm: vm)
+        XCTAssertEqual(vm.tags.first { $0.name == "AI 智能体" }?.articleCount, 2)
         func height(_ summary: String?, _ reason: String) -> CGFloat {
             let item = ArticleRecord(id: "sample", sourceURL: nil, relativePath: "Clippings/sample.md",
                 title: "文章标题", authors: [], publishedDate: nil, createdDate: nil, descriptionText: nil,

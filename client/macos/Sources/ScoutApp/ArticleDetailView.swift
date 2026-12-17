@@ -147,16 +147,20 @@ struct ArticleDetailView: View {
             .font(.callout)
             .foregroundStyle(.secondary)
 
-            if !article.tags.isEmpty {
-                ArticleTagFlow(spacing: 6) {
-                    ForEach(article.tags, id: \.self) { tag in
-                        Text(tag)
-                            .font(.caption2)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
+            ForEach(Facets.Dimension.allCases, id: \.self) { dimension in
+                let labels = article.tags.filter { Facets.shared.dimension($0) == dimension }
+                if !labels.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(dimension.rawValue).foregroundStyle(.secondary).fixedSize()
+                        ArticleTagFlow(spacing: 6) {
+                            ForEach(labels, id: \.self) { tag in
+                                Button(tag) { vm.toggleTag(tag) }
+                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                            }
+                        }
+                    }.font(.caption)
                 }
             }
         }

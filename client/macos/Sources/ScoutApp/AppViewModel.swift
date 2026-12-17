@@ -244,7 +244,7 @@ final class AppViewModel: ObservableObject {
         init(_ vault: VaultSelection) throws {
             store = try SQLiteStore(dbPath: vault.databasePath)
             articles = try store.fetchArticles()
-            tags = try store.fetchTagsWithCounts()
+            tags = Facets.shared.counted(articles)
         }
     }
 

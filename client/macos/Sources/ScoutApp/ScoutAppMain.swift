@@ -3,6 +3,9 @@ import ScoutCore
 import SwiftUI
 
 struct MainWindowView: View {
+    @State private var tagSearch = ""
+    @State private var showAllEntities = false
+    @AppStorage("Scout.expandedTopics") private var expandedTopics = ""
     @State private var showingTrash = false
     @ObservedObject var vm: AppViewModel
 
@@ -70,19 +73,55 @@ struct MainWindowView: View {
                 CollectionDateControl(selection: $vm.collectionDateFilter)
             }
 
-            Section("标签（多选交集）") {
-                if !vm.criteria.selectedTagNames.isEmpty {
-                    Button("清除已选标签 (\(vm.criteria.selectedTagNames.count))") {
-                        vm.criteria.selectedTagNames.removeAll()
-                    }
-                    .font(.caption)
-                }
-                ForEach(vm.tags) { tag in
-                    tagRow(tag)
-                }
+            Section("标签筛选") {
+                TextField("搜索主题、类型或实体", text: $tagSearch)
+                    .textFieldStyle(.roundedBorder)
+                Picker("同组匹配", selection: $vm.criteria.matchAllTags) {
+                    Text("匹配任一").tag(false)
+                    Text("匹配全部").tag(true)
+                }.labelsHidden().pickerStyle(.segmented)
+            }
+            ForEach(Facets.Dimension.allCases, id: \.self) { dimension in
+                facetSection(dimension)
             }
         }
         .listStyle(.sidebar)
+    }
+
+    @ViewBuilder
+    private func facetSection(_ dimension: Facets.Dimension) -> some View {
+        let facets = Facets.shared
+        let query = tagSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let items = vm.tags.filter { facets.dimension($0.name) == dimension }
+        let roots = items.filter { facets.parent($0.name) == nil }
+        let limit = dimension == .entity && !showAllEntities && query.isEmpty ? 6 : roots.count
+        Section(dimension.rawValue) {
+            ForEach(Array(roots.prefix(limit))) { tag in
+                let matches = query.isEmpty || tag.name.localizedCaseInsensitiveContains(query)
+                let children = items.filter {
+                    facets.parent($0.name) == tag.name && (matches || $0.name.localizedCaseInsensitiveContains(query))
+                }
+                if !children.isEmpty {
+                    DisclosureGroup(isExpanded: expansion(tag.name)) {
+                        ForEach(children) { tagRow($0) }
+                    } label: { tagRow(tag) }
+                } else if matches {
+                    tagRow(tag)
+                }
+            }
+            if dimension == .entity && roots.count > 6 && query.isEmpty {
+                Button(showAllEntities ? "收起" : "查看更多") { showAllEntities.toggle() }
+            }
+        }
+    }
+
+    private func expansion(_ name: String) -> Binding<Bool> {
+        Binding(get: { !tagSearch.isEmpty || expandedTopics.split(separator: "|").contains(Substring(name)) },
+                set: { open in
+                    var names = Set(expandedTopics.split(separator: "|").map(String.init))
+                    if open { names.insert(name) } else { names.remove(name) }
+                    expandedTopics = names.sorted().joined(separator: "|")
+                })
     }
 
     private func scopeRow(title: String, icon: String, count: Int, scope: SidebarScope) -> some View {
@@ -131,6 +170,20 @@ struct MainWindowView: View {
     private var articleListView: some View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
+                if !vm.criteria.selectedTagNames.isEmpty {
+                    HStack {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(vm.criteria.selectedTagNames.sorted(), id: \.self) { tag in
+                                    Button { vm.toggleTag(tag) } label: {
+                                        Label(tag, systemImage: "xmark.circle.fill")
+                                    }
+                                }
+                            }
+                        }
+                        Button("清空") { vm.criteria.selectedTagNames.removeAll() }
+                    }.controlSize(.small)
+                }
                 HStack {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
@@ -296,12 +349,14 @@ struct MainWindowView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
-                if !article.tags.isEmpty {
-                    ArticleTagFlow {
-                        ForEach(article.tags, id: \.self) { tag in
-                            Text(tag)
+                let labels = article.tags.filter { Facets.shared.dimension($0) != .entity }
+                if !labels.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(labels, id: \.self) { tag in
+                            Button(tag) { vm.toggleTag(tag) }
+                                .buttonStyle(.plain)
                                 .font(.caption2)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .lineLimit(1)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
