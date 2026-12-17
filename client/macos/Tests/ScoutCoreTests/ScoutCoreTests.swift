@@ -7,6 +7,30 @@ import XCTest
 
 final class ScoutCoreTests: XCTestCase {
     @MainActor
+    func testFilterModesSearchAndHiddenSelection() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = try filterFixture(dir)
+        let all = vm.allArticles
+        vm.multiSelectedIDs = Set(all.map(\.id))
+        vm.criteria.selectedTagNames = ["软件工程", "AI 智能体", "工具发布", "研究"]
+        vm.criteria.allDimensions = [.topic]
+        XCTAssertTrue(vm.filteredArticles.isEmpty)
+        vm.toggleTag("软件工程")
+        XCTAssertFalse(vm.criteria.allDimensions.contains(.topic))
+        XCTAssertEqual(vm.hiddenSelectionCount, all.count - vm.filteredArticles.count)
+        XCTAssertEqual(vm.deleteTargets.count, vm.filteredArticles.count)
+        XCTAssertEqual(vm.searchTags("  上下文 ").map(\.name), ["上下文与记忆"])
+        XCTAssertTrue(vm.searchTags("zzzMissing").isEmpty)
+        vm.toggleTag("软件工程", exclusive: true)
+        XCTAssertEqual(vm.criteria.selectedTagNames, ["软件工程"])
+        vm.criteria.searchQuery = "abc"
+        vm.escapeFilters()
+        XCTAssertEqual(vm.criteria.selectedTagNames, ["软件工程"])
+        vm.escapeFilters()
+        XCTAssertEqual(vm.filteredArticles.count, all.count)
+    }
+    @MainActor
     func testFilterCountsMatchOtherDimensions() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -61,6 +85,7 @@ final class ScoutCoreTests: XCTestCase {
             clippingsDirectory: dir.appendingPathComponent("Clippings"), databasePath: db.path),
             vaultSettings: VaultSettings(file: dir.appendingPathComponent("settings")), useSavedVault: false)
         let window = MainWindowView(vm: vm)
+        vm.selectScope(.all)
         XCTAssertEqual(vm.tags.first { $0.name == "AI 智能体" }?.articleCount, 2)
         func height(_ summary: String?, _ reason: String) -> CGFloat {
             let item = ArticleRecord(id: "sample", sourceURL: nil, relativePath: "Clippings/sample.md",

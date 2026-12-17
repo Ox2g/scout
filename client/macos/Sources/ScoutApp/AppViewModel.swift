@@ -286,12 +286,31 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    func toggleTag(_ tagName: String) {
-        if criteria.selectedTagNames.contains(tagName) {
-            criteria.selectedTagNames.remove(tagName)
-        } else {
-            criteria.selectedTagNames.insert(tagName)
+    var hiddenSelectionCount: Int { multiSelectedIDs.count - deleteTargets.count }
+
+    func searchTags(_ query: String) -> [TagItem] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return tags.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) }
+    }
+
+    func escapeFilters() {
+        if !criteria.searchQuery.isEmpty { criteria.searchQuery = "" }
+        else { selectScope(.all) }
+    }
+
+    func toggleTag(_ tagName: String, exclusive: Bool = false) {
+        var next = criteria
+        if exclusive {
+            next.selectedTagNames = [tagName]
+            next.allDimensions = []
+        } else if !next.selectedTagNames.insert(tagName).inserted {
+            next.selectedTagNames.remove(tagName)
+            let dimension = Facets.shared.dimension(tagName)
+            if next.selectedTagNames.filter({ Facets.shared.dimension($0) == dimension }).count < 2 {
+                next.allDimensions.remove(dimension)
+            }
         }
+        criteria = next
     }
 
     func toggleMultiSelect(_ articleID: String) {
