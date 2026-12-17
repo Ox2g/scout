@@ -55,6 +55,15 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_deepmind_publication_metadata_without_abstract_needs_retry(self):
+        url = "https://deepmind.google/research/publications/123/"
+        page = """<main>April 22, 2025<h1>Paper</h1><a href="/paper">View publication</a>
+                  {}<h2>Authors</h2>Example<h2>Venue</h2>Conference</main>"""
+        self.assertEqual(extract_ordinary_webpage(url, page.format("")).blocked_reason,
+                         "publication_missing_abstract")
+        self.assertIsNone(extract_ordinary_webpage(
+            url, page.format("<h2>Abstract</h2><p>\u200b研究结论。</p>")).blocked_reason)
+
     def test_inline_article_card_does_not_replace_main_text(self):
         doc = extract_ordinary_webpage("https://example.org", """
             <main><p>第一段</p><article class="card card--general">案例</article>

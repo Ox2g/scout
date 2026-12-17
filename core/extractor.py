@@ -320,6 +320,11 @@ def extract_ordinary_webpage(url: str, raw_html: str) -> ExtractedDocument:
     prose = re.sub(r"^#{1,6}[ \t]+.*$", "", body, flags=re.MULTILINE)
     prose = re.sub(r"!?\[[^\]\n]*\]\([^\n)]*\)", "", prose)
     readable = any(char.isalnum() for char in prose)
+    blocked_reason = None if readable else "empty_or_navigation_only"
+    if (url.startswith("https://deepmind.google/research/publications/")
+            and "## Authors" in body and "## Venue" in body
+            and not any(c.isalnum() for c in body.partition("## Abstract")[2].partition("## Authors")[0])):
+        blocked_reason = "publication_missing_abstract"
     title = parser.resolved_title()
     authors = [f"[[{a}]]" if not a.startswith("[[") else a for a in parser.authors]
     return ExtractedDocument(
@@ -331,7 +336,7 @@ def extract_ordinary_webpage(url: str, raw_html: str) -> ExtractedDocument:
         description=parser.description,
         images=[asset for asset in parser.images if f"]({asset.url})" in body],
         source_type="webpage",
-        blocked_reason=None if readable else "empty_or_navigation_only",
+        blocked_reason=blocked_reason,
     )
 
 
