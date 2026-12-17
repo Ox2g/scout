@@ -119,7 +119,9 @@ def classify(title, summary, body, rows, semantic=None):
                 token += r"(?![a-z0-9])"
             pattern = re.compile(token, re.I)
             value = (8 if pattern.search(title) else 0) + (3 if pattern.search(summary[:600]) else 0)
-            if not value and not summary and len(pattern.findall(body[:2400])) >= 2:
+            if name == "工具发布" and cue == "推出" and not pattern.search(title):
+                value = 0
+            if not value and (not summary or len(body) < 200) and pattern.search(body[:2400]):
                 value = 2
             if value:
                 scores[name] = scores.get(name, 0) + value
@@ -132,6 +134,12 @@ def classify(title, summary, body, rows, semantic=None):
     topics = [k for k in topics if not any(child in topics and scores[child] >= scores[k] / 2
                                            for child in GROUPS.get(k, []))]
     formats = [k for k in ordered if k in FORMATS]
+    if "全解析" in title and "插件" in title:
+        formats = ["教程"]
+        reasons["教程"] = "插件使用解析"
+    if re.search(r"brings new|new features|what.s new", title, re.I):
+        formats = ["工具发布"]
+        reasons["工具发布"] = "标题明确介绍新增功能"
     if not formats:
         formats = rank({k: v for k, v in semantic.items() if k in FORMATS})
         if formats:

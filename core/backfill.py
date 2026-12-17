@@ -59,7 +59,8 @@ def fill_missing(conn: sqlite3.Connection, tags: TagSyncService, article_id: str
     if not any(not link["suppressed"] for link in links):
         removed = {link["name"] for link in links}
         candidates = tags.classify_article(title=row["title"], summary=summary, body=parsed.body).tags
-        chosen = [name for name in (candidates or ["其他"]) if name not in removed]
+        chosen = [name for name in (candidates or ["其他"]) if name not in removed
+                  and not (removed and name == "其他")]
         if chosen:
             updates["tags"] = ["clippings", *chosen]
     if updates:
