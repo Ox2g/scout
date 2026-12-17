@@ -2,6 +2,22 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    private func parse(_ body: String) -> [MarkdownBlock] {
+        MarkdownLoader.parseBlocks(body: body, vaultRoot: FileManager.default.temporaryDirectory,
+                                   articleRelativePath: "Clippings/sample.md")
+    }
+
+    func testEmptyHeadingsDoNotMaskTheArticleTitle() {
+        let title = "How AI is transforming work at Anthropic"
+        for level in 1...6 {
+            let marker = String(repeating: "#", count: level)
+            let blocks = parse("\(marker)\n\n# \(title)\n\n正文\n  \(marker)\t\n## 章节")
+            XCTAssertEqual(Array(ReadingLayout.bodyBlocks(blocks, title: title)), [
+                .paragraph(id: "p-2", text: "正文"),
+                .heading(id: "h-3", level: 2, text: "章节")
+            ])
+        }
+    }
     func testReaderOnlySkipsAMatchingLeadingTitle() {
         let title = MarkdownBlock.heading(id: "title", level: 1, text: "案例")
         let section = MarkdownBlock.heading(id: "section", level: 2, text: "案例")

@@ -279,9 +279,9 @@ public enum MarkdownLoader {
                 let rest = String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces)
                 if !rest.isEmpty {
                     blocks.append(.heading(id: nextId("h"), level: level, text: rest))
-                    idx += 1
-                    continue
                 }
+                idx += 1
+                continue
             }
 
             // Blockquote
