@@ -7,6 +7,33 @@ import XCTest
 
 final class ScoutCoreTests: XCTestCase {
     @MainActor
+    private func filterFixture(_ root: URL) throws -> AppViewModel {
+        let db = root.appendingPathComponent("filter.sqlite3")
+        if !FileManager.default.fileExists(atPath: db.path) { try seedDatabase(at: db, vaultURL: root) }
+        let vm = AppViewModel(repoRoot: root, launchVault: VaultSelection(
+            clippingsDirectory: root.appendingPathComponent("Clippings"), databasePath: db.path),
+            vaultSettings: VaultSettings(file: root.appendingPathComponent("settings")), useSavedVault: false)
+        vm.selectScope(.all)
+        return vm
+    }
+
+    @MainActor
+    func testFilterReaderAndReset() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = try filterFixture(dir)
+        let original = try XCTUnwrap(vm.allArticles.first { $0.tags.contains("软件工程") })
+        vm.selectArticle(original)
+        vm.toggleTag("工具发布")
+        XCTAssertEqual(vm.selectedArticleID, vm.filteredArticles.first?.id)
+        vm.criteria.searchQuery = "no-match-123"
+        XCTAssertNil(vm.selectedArticleID)
+        XCTAssertTrue(vm.loadedDocument == nil)
+        vm.selectScope(.all)
+        XCTAssertEqual(vm.filteredArticles.count, 4)
+        XCTAssertEqual(vm.selectedArticleID, original.id)
+    }
+    @MainActor
     func testListRowHeightIgnoresSummaryAndRationale() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

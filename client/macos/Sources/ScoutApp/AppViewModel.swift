@@ -64,7 +64,12 @@ final class AppViewModel: ObservableObject {
     @Published var vaultSettingsError: String?
     @Published var allArticles: [ArticleRecord] = []
     @Published var tags: [TagItem] = []
-    @Published var criteria = ArticleFilterCriteria()
+    @Published var criteria = ArticleFilterCriteria() {
+        didSet { if oldValue != criteria { refreshFilters() } }
+    }
+    private var replacingFilters = false
+    private var readingAnchor: String?
+    private(set) var filteredArticles: [ArticleRecord] = []
 
     private let reader = ReaderState()
     private(set) var selectedArticleID: String? {
@@ -80,7 +85,9 @@ final class AppViewModel: ObservableObject {
     @Published var statusBanner: String?
     @Published var errorMessage: String?
 
-    @Published var collectionDateFilter: CollectionDateFilter = .today
+    @Published var collectionDateFilter: CollectionDateFilter = .today {
+        didSet { if oldValue != collectionDateFilter { refreshFilters() } }
+    }
 
     private var store: SQLiteStore?
     private var openedArticleIDs: Set<String> = []
@@ -104,15 +111,33 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    var filteredArticles: [ArticleRecord] {
+    func replaceFilters(_ next: ArticleFilterCriteria, date: CollectionDateFilter) {
+        replacingFilters = true
+        criteria = next
+        collectionDateFilter = date
+        replacingFilters = false
+        refreshFilters()
+    }
+
+    private func refreshFilters(reloadDocument: Bool = false) {
+        guard !replacingFilters else { return }
         var active = criteria
         active.dateMode = collectionDateFilter.mode()
-        return FilterEngine.apply(articles: allArticles, criteria: active)
+        filteredArticles = FilterEngine.apply(articles: allArticles, criteria: active)
+        if !reloadDocument { isComparing = false }
+        let next = filteredArticles.first { $0.id == readingAnchor }
+            ?? filteredArticles.first { $0.id == selectedArticleID }
+            ?? filteredArticles.first
+        if next?.id != selectedArticleID || reloadDocument {
+            selectedArticleID = next?.id
+            loadedDocument = next.map { MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: $0) }
+        }
     }
 
     func selectScope(_ scope: SidebarScope) {
-        criteria.scope = scope == .today ? .all : scope
-        collectionDateFilter = scope == .today ? .today : .all
+        var next = scope == .all ? ArticleFilterCriteria() : criteria
+        next.scope = scope == .today ? .all : scope
+        replaceFilters(next, date: scope == .today ? .today : .all)
     }
 
     var selectedArticle: ArticleRecord? {
@@ -223,14 +248,6 @@ final class AppViewModel: ObservableObject {
         do {
             let index = try IndexContents(vault)
             installIndex(index)
-            if let currentId = selectedArticleID, let art = filteredArticles.first(where: { $0.id == currentId }) {
-                self.loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: art)
-            } else if let first = filteredArticles.first {
-                selectArticle(first)
-            } else {
-                self.selectedArticleID = nil
-                self.loadedDocument = nil
-            }
         } catch {
             self.errorMessage = error.localizedDescription
         }
@@ -252,9 +269,12 @@ final class AppViewModel: ObservableObject {
         store = index.store
         allArticles = index.articles
         tags = index.tags
+        multiSelectedIDs.formIntersection(index.articles.map(\.id))
+        refreshFilters(reloadDocument: true)
     }
 
     func selectArticle(_ article: ArticleRecord) {
+        readingAnchor = article.id
         selectedArticleID = article.id
         if isComparing { isComparing = false }
         loadedDocument = MarkdownLoader.loadArticle(vaultRoot: vault.vaultRoot, article: article)
@@ -372,8 +392,11 @@ final class AppViewModel: ObservableObject {
 
             vault = target
             usesSelectedClippings = true
+            replacingFilters = true
             criteria = ArticleFilterCriteria()
             collectionDateFilter = .all
+            replacingFilters = false
+            readingAnchor = nil
             selectedArticleID = nil
             multiSelectedIDs.removeAll()
             openedArticleIDs.removeAll()
