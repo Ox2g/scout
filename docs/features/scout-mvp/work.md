@@ -66,7 +66,7 @@
 
 验证入口为 `python3.11 -B -m unittest discover -s tests -t .`（也可用更新版本）、`swift test --package-path client/macos`、`python3.11 -B scripts/ops/verify_hosts.py` 和 `bash scripts/ops/launch_acceptance_app.sh`。返修提交保存在 `feature/scout-mvp`，等待用户验收。
 
-## 多维标签升级（implemented，待人工验收）
+## 多维标签升级（implemented，已验收）
 
 按[标签规约](tags.md)保护手工修改。以下为本轮验收清单。
 
@@ -77,9 +77,9 @@
 | V3 | V1 | 全库预览、备份、幂等重打及恢复，隔离库往返验证 | implemented |
 | V4 | V2、V3 | 全量核对标签、冲突、文件完整性和客户端验收 | implemented |
 
-2026-12-17 通过 Python 140 项及 Swift 38 项。隔离全库执行、重复预览及逐文件恢复通过。macOS 实测「AI 编程」「案例」「Anthropic」逐项组合与 SQLite 查询一致。人工验收通过后集成。
+2026-12-17 通过 Python 140 项及 Swift 38 项。隔离全库执行、重复预览及逐文件恢复通过。macOS 实测「AI 编程」「案例」「Anthropic」逐项组合与 SQLite 查询一致。用户已确认验收。
 
-### 标签交互复验（implemented，待人工验收）
+### 标签交互复验（implemented，已验收）
 
 | ID | 依赖 | 验证 | 状态 |
 |---|---|---|---|
@@ -91,4 +91,6 @@
 | U6 | U3 | 区分列表内外勾选，U2、U4–U6 见 testFilterModesSearchAndHiddenSelection | implemented |
 | U7 | U4 | 常用条件保存、重开、应用、删除，testFilterSavedConditionsReopenAndDelete | implemented |
 
-Swift 全套 43 项通过，继续在原隔离库验收。
+2026-12-17 用户确认七项交互与阅读器修复，已合入本地 master（593f00c）。Python 3.15 通过 140 项，独立构建目录的 Swift Debug 与 Release 均通过 46 项。原 Python 3.13 环境在回滚测试中无法以只读 URI 附加备份库，本次正式包使用 Python 3.15。
+
+正式包沿用 [打包脚本](../../../scripts/ops/build_macos_app.sh) 生成的配置和资源。该脚本默认构建 Debug，本次另用 `swift build -c release --package-path client/macos` 在同一独立构建目录生成可执行文件，替换包内二进制后重新签名。
