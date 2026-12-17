@@ -154,7 +154,7 @@ struct ArticleDetailView: View {
                         Text(dimension.rawValue).foregroundStyle(.secondary).fixedSize()
                         ArticleTagFlow(spacing: 6) {
                             ForEach(labels, id: \.self) { tag in
-                                Button(tag) { vm.toggleTag(tag) }
+                                Button(tag) { vm.toggleTag(tag, exclusive: NSEvent.modifierFlags.contains(.option)) }
                                     .buttonStyle(.plain)
                                     .padding(.horizontal, 7).padding(.vertical, 2)
                                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))

@@ -19,6 +19,9 @@ struct MainWindowView: View {
         } detail: {
             ReaderPane(vm: vm)
         }
+        .onExitCommand {
+            if !tagSearch.isEmpty { tagSearch = "" } else { vm.escapeFilters() }
+        }
         .readingPreview(vaultRoot: vm.vault.vaultRoot)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -74,15 +77,34 @@ struct MainWindowView: View {
             }
 
             Section("标签筛选") {
-                TextField("搜索主题、类型或实体", text: $tagSearch)
-                    .textFieldStyle(.roundedBorder)
-                Picker("同组匹配", selection: $vm.criteria.matchAllTags) {
-                    Text("匹配任一").tag(false)
-                    Text("匹配全部").tag(true)
-                }.labelsHidden().pickerStyle(.segmented)
+                HStack {
+                    TextField("搜索主题、类型或实体", text: $tagSearch)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("搜索标签")
+                    if !tagSearch.isEmpty {
+                        Button { tagSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("清除标签搜索")
+                    }
+                }
+                if !tagSearch.isEmpty {
+                    let results = vm.searchTags(tagSearch)
+                    if results.isEmpty {
+                        Text("没有匹配的标签").foregroundStyle(.secondary)
+                        Button("显示全部标签") { tagSearch = "" }
+                    }
+                    ForEach(results) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Facets.shared.parent(item.name) ?? Facets.shared.dimension(item.name).rawValue)
+                                .font(.caption).foregroundStyle(.secondary)
+                            tagRow(item)
+                        }
+                    }
+                }
             }
-            ForEach(Facets.Dimension.allCases, id: \.self) { dimension in
-                facetSection(dimension)
+            if tagSearch.isEmpty {
+                ForEach(Facets.Dimension.allCases, id: \.self) { dimension in
+                    facetSection(dimension)
+                }
             }
         }
         .listStyle(.sidebar)
@@ -91,32 +113,30 @@ struct MainWindowView: View {
     @ViewBuilder
     private func facetSection(_ dimension: Facets.Dimension) -> some View {
         let facets = Facets.shared
-        let query = tagSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         let items = vm.tags.filter { facets.dimension($0.name) == dimension }
         let roots = items.filter { facets.parent($0.name) == nil }
-        let limit = dimension == .entity && !showAllEntities && query.isEmpty ? 6 : roots.count
+        let limit = dimension == .entity && !showAllEntities ? 6 : roots.count
         Section(dimension.rawValue) {
             ForEach(Array(roots.prefix(limit))) { tag in
-                let matches = query.isEmpty || tag.name.localizedCaseInsensitiveContains(query)
                 let children = items.filter {
-                    facets.parent($0.name) == tag.name && (matches || $0.name.localizedCaseInsensitiveContains(query))
+                    facets.parent($0.name) == tag.name
                 }
                 if !children.isEmpty {
                     DisclosureGroup(isExpanded: expansion(tag.name)) {
                         ForEach(children) { tagRow($0) }
                     } label: { tagRow(tag) }
-                } else if matches {
+                } else {
                     tagRow(tag)
                 }
             }
-            if dimension == .entity && roots.count > 6 && query.isEmpty {
+            if dimension == .entity && roots.count > 6 {
                 Button(showAllEntities ? "收起" : "查看更多") { showAllEntities.toggle() }
             }
         }
     }
 
     private func expansion(_ name: String) -> Binding<Bool> {
-        Binding(get: { !tagSearch.isEmpty || expandedTopics.split(separator: "|").contains(Substring(name)) },
+        Binding(get: { expandedTopics.split(separator: "|").contains(Substring(name)) },
                 set: { open in
                     var names = Set(expandedTopics.split(separator: "|").map(String.init))
                     if open { names.insert(name) } else { names.remove(name) }
@@ -131,7 +151,7 @@ struct MainWindowView: View {
         default: vm.criteria.scope == scope
         }
         return Button {
-            vm.selectScope(scope)
+            if scope == .all { resetFilters() } else { vm.selectScope(scope) }
         } label: {
             HStack {
                 Label(title, systemImage: icon)
@@ -151,39 +171,69 @@ struct MainWindowView: View {
     private func tagRow(_ tag: TagItem) -> some View {
         let selected = vm.criteria.selectedTagNames.contains(tag.name)
         return Button {
-            vm.toggleTag(tag.name)
+            vm.toggleTag(tag.name, exclusive: NSEvent.modifierFlags.contains(.option))
         } label: {
             HStack {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                 Text(tag.name)
                 Spacer()
-                Text("\(tag.articleCount)")
+                Text("\(tag.articleCount)").monospacedDigit()
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!selected && tag.articleCount == 0)
+        .accessibilityValue(selected ? "已选" : "未选")
+        .help("按住 Option 点击可只选此标签")
+    }
+
+    private func resetFilters() {
+        tagSearch = ""
+        vm.selectScope(.all)
+    }
+
+    @ViewBuilder
+    private var activeFilters: some View {
+        let groups = Dictionary(grouping: vm.criteria.selectedTagNames, by: Facets.shared.dimension)
+        ForEach(Facets.Dimension.allCases, id: \.self) { dimension in
+            if let names = groups[dimension] {
+                HStack(alignment: .top) {
+                    Text(dimension.rawValue).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize().padding(.top, 3)
+                    ArticleTagFlow(spacing: 4) {
+                        ForEach(names.sorted(), id: \.self) { tag in
+                            Button { vm.toggleTag(tag) } label: {
+                                Label(tag, systemImage: "xmark.circle.fill")
+                            }
+                            .accessibilityLabel("移除筛选 \(tag)")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if names.count > 1 {
+                        Picker("匹配方式", selection: Binding(
+                            get: { vm.criteria.allDimensions.contains(dimension) },
+                            set: { all in
+                                if all { vm.criteria.allDimensions.insert(dimension) }
+                                else { vm.criteria.allDimensions.remove(dimension) }
+                            })) {
+                                Text("任一").tag(false)
+                                Text("全部").tag(true)
+                            }
+                            .labelsHidden().pickerStyle(.segmented).frame(width: 90)
+                            .accessibilityLabel("\(dimension.rawValue)匹配方式")
+                    }
+                }.controlSize(.small)
+            }
+        }
     }
 
     private var articleListView: some View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
-                if !vm.criteria.selectedTagNames.isEmpty {
-                    HStack {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack {
-                                ForEach(vm.criteria.selectedTagNames.sorted(), id: \.self) { tag in
-                                    Button { vm.toggleTag(tag) } label: {
-                                        Label(tag, systemImage: "xmark.circle.fill")
-                                    }
-                                }
-                            }
-                        }
-                        Button("清空") { vm.criteria.selectedTagNames.removeAll() }
-                    }.controlSize(.small)
-                }
+                activeFilters
                 HStack {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
@@ -214,6 +264,20 @@ struct MainWindowView: View {
                         .foregroundStyle(.secondary)
                 }
                 let checked = vm.deleteTargets.count
+                if !vm.multiSelectedIDs.isEmpty {
+                    HStack {
+                        Text("列表内 \(checked) · 列表外 \(vm.hiddenSelectionCount)")
+                        Spacer()
+                        Button("清除勾选") {
+                            vm.multiSelectedIDs.removeAll()
+                            vm.isComparing = false
+                        }
+                    }.font(.caption).controlSize(.small)
+                    if vm.hiddenSelectionCount > 0 {
+                        Text("对比包含列表外文章，删除仅限当前列表勾选项")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 let total = vm.filteredArticles.count
                 HStack {
                     Button(checked == total && total > 0 ? "取消全选" : "全选当前") { vm.toggleFilteredSelection() }
@@ -221,6 +285,9 @@ struct MainWindowView: View {
                     Button("删除 (\(checked))…", role: .destructive) { vm.requestBatchDelete() }
                         .disabled(checked == 0)
                     Spacer()
+                    if vm.criteria.scope != .pendingRetry {
+                        Button("重置筛选") { resetFilters() }
+                    }
                     if vm.criteria.scope == .pendingRetry {
                         Button("清空待重试…", role: .destructive) { vm.requestBatchDelete(allRetries: true) }
                             .disabled(!vm.allArticles.contains(where: \.isPendingRetry))
@@ -269,14 +336,12 @@ struct MainWindowView: View {
                     Image(systemName: "doc.text.magnifyingglass")
                         .font(.largeTitle)
                         .foregroundStyle(.secondary)
-                    Text(vm.collectionDateFilter == .today && vm.criteria.scope == .all
+                    Text(vm.collectionDateFilter == .today && vm.todayCount == 0 && vm.criteria.scope == .all
                          ? "今天暂无收录文章" : "当前筛选条件下没有文章")
                         .foregroundStyle(.secondary)
-                    if vm.collectionDateFilter == .today && vm.criteria.scope == .all && !vm.allArticles.isEmpty {
-                        Button("查看全部 \(vm.allArticles.count) 篇文章") {
-                            vm.selectScope(.all)
-                        }
-                        .buttonStyle(.bordered)
+                    if !vm.allArticles.isEmpty {
+                        Button("重置并查看全部文章") { resetFilters() }
+                            .buttonStyle(.bordered)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -353,10 +418,10 @@ struct MainWindowView: View {
                 if !labels.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(labels, id: \.self) { tag in
-                            Button(tag) { vm.toggleTag(tag) }
+                            Button(tag) { vm.toggleTag(tag, exclusive: NSEvent.modifierFlags.contains(.option)) }
                                 .buttonStyle(.plain)
                                 .font(.caption2)
-                                .lineLimit(1)
+                                .lineLimit(1).help(tag)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
@@ -396,7 +461,7 @@ private struct ReaderPane: View {
                 Image(systemName: "book.pages")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
-                Text("选择一篇文章预览正文，或勾选多篇文章对比概要")
+                Text(vm.filteredArticles.isEmpty ? "没有匹配文章，请调整筛选条件" : "选择一篇文章预览正文，或勾选多篇文章对比概要")
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
