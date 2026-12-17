@@ -78,3 +78,17 @@
 | V4 | V2、V3 | 全量核对标签、冲突、文件完整性和客户端验收 | implemented |
 
 2026-12-17 通过 Python 140 项及 Swift 38 项。隔离全库执行、重复预览及逐文件恢复通过。macOS 实测「AI 编程」「案例」「Anthropic」逐项组合与 SQLite 查询一致。人工验收通过后集成。
+
+### 标签交互复验（implemented，待人工验收）
+
+| ID | 依赖 | 验证 | 状态 |
+|---|---|---|---|
+| U1 | V2 | 阅读跟随、空结果与返回正文段落，testFilterReaderAndReset 和 testFilterReadingPositionIsPerArticle | implemented |
+| U2 | V2 | 标签搜索独立于展开状态，清空恢复 | implemented |
+| U3 | V2 | 层级计数与跨维度条件对照，testFilterCountsMatchOtherDimensions | implemented |
+| U4 | U3 | 分组选择任一或全部，移除后恢复默认 | implemented |
+| U5 | U4 | 已选条件分组展示、重置与单选 | implemented |
+| U6 | U3 | 区分列表内外勾选，U2、U4–U6 见 testFilterModesSearchAndHiddenSelection | implemented |
+| U7 | U4 | 常用条件保存、重开、应用、删除，testFilterSavedConditionsReopenAndDelete | implemented |
+
+Swift 全套 43 项通过，继续在原隔离库验收。
