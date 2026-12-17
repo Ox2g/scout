@@ -75,7 +75,8 @@ public enum FilterEngine {
     public static func apply(
         articles: [ArticleRecord],
         criteria: ArticleFilterCriteria,
-        todayString: String? = nil
+        todayString: String? = nil,
+        foldedTitles: [String: String] = [:]
     ) -> [ArticleRecord] {
         let today = todayString ?? todayDateString()
         let query = criteria.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -124,9 +125,10 @@ public enum FilterEngine {
                 if article.recommendationTier != tier { return false }
             }
 
-            // 5. Title keyword search (also matches summary if query matches title primarily)
+            // 5. Title keyword search
             if !query.isEmpty {
-                if !article.title.lowercased().contains(query) {
+                let title = foldedTitles[article.id] ?? article.title.lowercased()
+                if !title.contains(query) {
                     return false
                 }
             }

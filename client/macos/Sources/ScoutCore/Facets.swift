@@ -36,9 +36,13 @@ public struct Facets: Decodable, Sendable {
     }
 
     public func counted(_ articles: [ArticleRecord]) -> [TagItem] {
+        countedNames(articles.lazy.map { expanded($0.tags) })
+    }
+
+    func countedNames(_ sets: some Sequence<Set<String>>) -> [TagItem] {
         var counts: [String: Int] = [:]
-        for article in articles {
-            for name in expanded(article.tags) { counts[name, default: 0] += 1 }
+        for labels in sets {
+            for name in labels { counts[name, default: 0] += 1 }
         }
         return counts.map { TagItem(id: $0.key, name: $0.key, definition: "", articleCount: $0.value) }
             .sorted { $0.articleCount == $1.articleCount ? $0.name < $1.name : $0.articleCount > $1.articleCount }

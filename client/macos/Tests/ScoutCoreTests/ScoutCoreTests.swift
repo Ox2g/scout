@@ -87,6 +87,27 @@ final class ScoutCoreTests: XCTestCase {
         XCTAssertEqual(try search.match("修改之后"), [])
     }
 
+    func testLibraryCachedFilters() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = root.appendingPathComponent("library.db")
+        try seedDatabase(at: db, vaultURL: root)
+        let records = try SQLiteStore(dbPath: db.path).fetchArticles()
+        var expansions = 0
+        let index = FacetIndex(records) { tags in
+            expansions += 1
+            return Facets.shared.expanded(tags)
+        }
+        for q in ["", "  记忆", "X", "agent", "工具", "工", "abc", "AgEnt"] {
+            var criteria = ArticleFilterCriteria()
+            criteria.searchQuery = q
+            let actual = index.results(records, criteria)
+            XCTAssertEqual(actual.0, FilterEngine.apply(articles: records, criteria: criteria))
+            if q.isEmpty { XCTAssertEqual(actual.1, Facets.shared.counted(records)) }
+        }
+        XCTAssertEqual(expansions, records.count)
+    }
+
     func testLibraryDelta() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
