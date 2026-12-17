@@ -277,7 +277,9 @@ public enum MarkdownLoader {
                 let hashes = trimmed.prefix(while: { $0 == "#" })
                 let level = min(6, hashes.count)
                 let rest = String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces)
-                if !rest.isEmpty {
+                // A whitespace-separated closing hash run can also leave the heading empty.
+                let onlyClosingHashes = hashes.count <= 6 && rest.allSatisfy { $0 == "#" }
+                if !onlyClosingHashes {
                     blocks.append(.heading(id: nextId("h"), level: level, text: rest))
                 }
                 idx += 1

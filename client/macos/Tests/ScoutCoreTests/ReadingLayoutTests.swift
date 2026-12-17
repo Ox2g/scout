@@ -2,6 +2,17 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    func testEmptyHeadingClosersAndLiteralMarkers() {
+        for level in 1...6 {
+            let marks = String(repeating: "#", count: level)
+            XCTAssertTrue(MarkdownLoader.summaryBlocks("\(marks)  ###").isEmpty)
+            XCTAssertEqual(parse("```md\n\(marks)\n```"), [
+                .codeBlock(id: "code-1", language: "md", code: marks)
+            ])
+        }
+        XCTAssertEqual(parse("### C#"), [.heading(id: "h-1", level: 3, text: "C#")])
+        XCTAssertEqual(parse("正文 #"), [.paragraph(id: "p-1", text: "正文 #")])
+    }
     private func parse(_ body: String) -> [MarkdownBlock] {
         MarkdownLoader.parseBlocks(body: body, vaultRoot: FileManager.default.temporaryDirectory,
                                    articleRelativePath: "Clippings/sample.md")
