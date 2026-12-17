@@ -316,6 +316,10 @@ def extract_ordinary_webpage(url: str, raw_html: str) -> ExtractedDocument:
     parser = _CleanMarkdownHTMLParser(base_url=url)
     parser.feed(raw_html)
     body = parser.result_markdown()
+    # Headings and menu links alone cannot substantiate a supplied summary.
+    prose = re.sub(r"^#{1,6}[ \t]+.*$", "", body, flags=re.MULTILINE)
+    prose = re.sub(r"!?\[[^\]\n]*\]\([^\n)]*\)", "", prose)
+    readable = any(char.isalnum() for char in prose)
     title = parser.resolved_title()
     authors = [f"[[{a}]]" if not a.startswith("[[") else a for a in parser.authors]
     return ExtractedDocument(
@@ -327,6 +331,7 @@ def extract_ordinary_webpage(url: str, raw_html: str) -> ExtractedDocument:
         description=parser.description,
         images=[asset for asset in parser.images if f"]({asset.url})" in body],
         source_type="webpage",
+        blocked_reason=None if readable else "empty_or_navigation_only",
     )
 
 

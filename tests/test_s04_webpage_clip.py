@@ -55,6 +55,25 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_navigation_only_is_retryable_even_with_summary_then_short_post_succeeds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = ScoutDatabase(root / "index.sqlite3")
+            db.migrate()
+            clipper = ScoutClipper(db, root / "vault")
+            url = "https://example.org/story"
+            for fragment in ("", "<h1>只有标题</h1>", '<a href="#page-content">Skip to main content</a>',
+                             '<a href="/#content">Jump to Content</a><a href="/">Cloud</a>'):
+                with self.subTest(fragment=fragment):
+                    result = clipper.clip_url(url, provided_html=fragment, provided_summary="已有概要")
+                    self.assertEqual(result.status, "pending_retry")
+                    self.assertEqual(result.retry_reason, "empty_or_navigation_only")
+                    self.assertFalse(list(root.rglob("*.md")))
+            saved = clipper.clip_url(url, provided_html="<article><h1>消息</h1><p>已发布。</p></article>")
+            self.assertEqual(saved.status, "clipped")
+            self.assertIn("已发布。", Path(saved.absolute_path).read_text())
+            self.assertEqual(clipper.clip_url(url, provided_html="").status, "duplicate")
+
     def test_main_story_beats_related_article_cards_and_header_images(self):
         doc = extract_ordinary_webpage("https://example.org", """
             <a href="#main">Skip to main content</a><img src="/logo">
