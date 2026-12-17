@@ -397,6 +397,8 @@ final class ScoutCoreTests: XCTestCase {
         }
         XCTAssertEqual(Facets.shared.dimension("Anthropic"), .entity)
         XCTAssertEqual(Facets.shared.dimension("案例"), .format)
+        XCTAssertEqual(Facets.shared.visible(["其他", "案例", "本体"]), ["案例", "本体"])
+        XCTAssertEqual(Facets.shared.visible(["其他", "研究", "Anthropic"]), ["其他", "研究", "Anthropic"])
 
         // Title keyword search + date range combination
         var comboCriteria = ArticleFilterCriteria()

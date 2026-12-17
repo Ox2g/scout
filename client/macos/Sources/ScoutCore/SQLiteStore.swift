@@ -107,7 +107,7 @@ public final class SQLiteStore {
         var results: [ArticleRecord] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             let id = columnText(stmt, 0) ?? ""
-            let allTags = tagsByArticle[id] ?? []
+            let allTags = Facets.shared.visible(tagsByArticle[id] ?? [])
 
             results.append(
                 ArticleRecord(

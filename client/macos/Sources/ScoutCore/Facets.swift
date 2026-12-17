@@ -24,6 +24,13 @@ public struct Facets: Decodable, Sendable {
         groups.first { $0.value.contains(name) }?.key
     }
 
+    public func visible(_ names: [String]) -> [String] {
+        if names.contains("其他") && names.contains(where: { $0 != "其他" && dimension($0) == .topic }) {
+            return names.filter { $0 != "其他" }
+        }
+        return names
+    }
+
     public func expanded(_ names: [String]) -> Set<String> {
         Set(names + names.compactMap(parent))
     }
