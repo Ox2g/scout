@@ -1,0 +1,106 @@
+{
+  "groups": {
+    "AI 智能体": [
+      "智能体架构",
+      "Harness Engineering",
+      "多智能体",
+      "工具调用",
+      "上下文与记忆"
+    ],
+    "模型与推理": [
+      "模型架构",
+      "模型训练",
+      "强化学习",
+      "推理优化",
+      "多模态",
+      "评测",
+      "安全与对齐"
+    ],
+    "软件工程": [
+      "AI 编程",
+      "需求与规格",
+      "架构设计",
+      "测试与质量",
+      "工程交付"
+    ],
+    "知识工程": [
+      "本体",
+      "知识图谱",
+      "RAG",
+      "领域建模",
+      "个人知识管理"
+    ],
+    "数据工程": [
+      "数据采集",
+      "数据治理",
+      "数据库",
+      "数据分析"
+    ],
+    "工业技术": [
+      "半导体制造",
+      "拉晶工艺",
+      "工业智能",
+      "控制论",
+      "具身智能"
+    ],
+    "投资研究": [
+      "量化交易",
+      "市场研究",
+      "投资策略"
+    ],
+    "产品与组织": [
+      "产品设计",
+      "商业模式",
+      "组织管理",
+      "个人效率"
+    ]
+  },
+  "formats": [
+    "案例",
+    "教程",
+    "研究",
+    "工具发布",
+    "动态",
+    "观点"
+  ],
+  "entities": [
+    "Claude Code",
+    "Claude",
+    "Codex",
+    "Cursor",
+    "Obsidian",
+    "Anthropic",
+    "OpenAI",
+    "Google DeepMind",
+    "Palantir",
+    "MCP",
+    "Skill",
+    "Transformer",
+    "LoRA",
+    "Gemini",
+    "ChatGPT",
+    "DeepSeek",
+    "NotebookLM",
+    "Nano Banana",
+    "GitHub",
+    "Qwen",
+    "LangChain",
+    "Copilot",
+    "OpenClaw",
+    "GPT",
+    "Veo",
+    "Sora",
+    "AlphaFold",
+    "Llama",
+    "Grok",
+    "Figma",
+    "Kimi",
+    "Gems",
+    "Gemma",
+    "Google",
+    "NVIDIA",
+    "Meta AI",
+    "Microsoft",
+    "Hugging Face"
+  ]
+}

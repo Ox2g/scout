@@ -241,7 +241,7 @@ class TestS04WebpageClipper(unittest.TestCase):
             self.assertTrue(res.summary)
             # Grounded summary must reference real content from the article (e.g. 120 / 68% / 交接 / Harness)
             self.assertTrue(any(k in res.summary for k in ("120", "68%", "交接", "Harness", "基准")))
-            self.assertIn("AI 智能体", res.tags)
+            self.assertIn("Harness Engineering", res.tags)
 
             md_text = (vault / res.relative_path).read_text(encoding="utf-8")
             self.assertIn("## 1. 显式任务清单与状态回放", md_text)

@@ -11,14 +11,7 @@ from dataclasses import dataclass, field
 from core.db import ScoutDatabase
 from core.logging_utils import utc_now_iso
 
-_TAG_KEYWORDS: dict[str, list[str]] = {
-    "工具发布": ["发布", "上线", "release", "v1.", "v2.", "v3.", "新版本", "推出新工具", "开源发布"],
-    "研究": ["对照实验", "实验设计", "论文", "ablation", "benchmark", "基准评测", "研究", "消融"],
-    "案例": ["案例", "复盘", "实战", "落地", "经验", "交接清单", "生产实践", "case study"],
-    "教程": ["教程", "指南", "一步步", "如何", "手把手", "tutorial", "guide", "最佳实践"],
-    "观点": ["观点", "反思", "认为", "为什么", "思考", "评论", "判断"],
-    "动态": ["快讯", "动态", "消息", "公告", "今日", "刚刚", "宣布"],
-}
+from core.facets import classify
 
 
 def normalize_tag_name(raw: str) -> str:
@@ -253,59 +246,6 @@ class TagSyncService:
         summary: str | None = None,
         body: str = "",
     ) -> ClassificationResult:
-        """Selects up to four tags from the same active vocabulary."""
-        title_low = (title or "").lower()
-        summary_low = (summary or "").lower()
-        body_low = (body or "").lower()
-
         with self.db.connect() as conn:
-            tag_rows = conn.execute(
-                "SELECT name, definition, aliases_json FROM tags WHERE kind != 'system' AND status = 'active'"
-            ).fetchall()
-
-        scored_tags: list[tuple[int, str, list[str]]] = []
-
-        for row in tag_rows:
-            name = row["name"]
-            aliases = json.loads(row["aliases_json"] or "[]")
-            definition = row["definition"] or ""
-            # Build meaningful lexical cues from name, aliases, and definition clauses
-            cues: list[str] = [name, *_TAG_KEYWORDS.get(name, [])]
-            cues.extend(str(a) for a in aliases if str(a).strip())
-            for token in re.split(r"[、，,。；;\s/]+", definition):
-                tok = token.strip()
-                if len(tok) >= 2:
-                    cues.append(tok)
-
-            score = 0
-            hits: list[str] = []
-            seen_cue: set[str] = set()
-            for cue in cues:
-                cue_low = cue.lower()
-                if cue_low in seen_cue or len(cue_low) < 2:
-                    continue
-                seen_cue.add(cue_low)
-                cue_score = 0
-                if cue_low in title_low:
-                    cue_score += 3
-                if cue_low in summary_low:
-                    cue_score += 2
-                body_count = body_low.count(cue_low)
-                if body_count >= 2:
-                    cue_score += 2
-                elif body_count == 1:
-                    cue_score += 1
-                if cue_score > 0:
-                    score += cue_score
-                    hits.append(cue)
-
-            # Require score >= 2 so a single passing mention in body does not over-tag
-            if score >= 2:
-                scored_tags.append((score, name, hits))
-
-        scored_tags.sort(key=lambda item: (-item[0], item[1]))
-        selected = scored_tags[:4]
-        return ClassificationResult(
-            tags=[name for _, name, _ in selected],
-            rationale={name: f"命中标签线索：{', '.join(hits[:4])}" for _, name, hits in selected},
-        )
+            rows = conn.execute("SELECT name, aliases_json FROM tags WHERE kind!='system' AND status='active'").fetchall()
+        return ClassificationResult(*classify(title, summary or "", body, rows))

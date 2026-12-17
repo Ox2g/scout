@@ -149,7 +149,7 @@ class TestS03TagsSync(unittest.TestCase):
                 summary="作者分享了一个工程案例，介绍多阶段 Agent 任务交接清单、Harness Engineering 与自动化测试实践。",
                 body="本文详细复盘了智能体执行过程中的工具编排、任务交接、Spec 规格与 TDD 测试实践案例。",
             )
-            self.assertIn("AI 智能体", result.tags)
+            self.assertIn("Harness Engineering", result.tags)
             self.assertIn("软件工程", result.tags)
             self.assertIn("案例", result.tags)
             self.assertLessEqual(len(result.tags), 4)
@@ -157,7 +157,18 @@ class TestS03TagsSync(unittest.TestCase):
                 title="案例复盘实战教程：手把手指南",
                 summary="案例复盘，手把手教程和指南。",
             )
-            self.assertTrue({"教程", "案例"}.issubset(combined.tags))
+            self.assertEqual(len({"教程", "案例"}.intersection(combined.tags)), 1)
+            for title, expected in [
+                ("Introducing Gemini Robotics", "具身智能"),
+                ("Deep Reinforcement Learning", "强化学习"),
+                ("Nano Banana 3 brings new image tools", "多模态"),
+                ("Anthropic Claude Code 实战教程", "AI 编程"),
+                ("看海量化交易回测", "量化交易"),
+            ]:
+                result = tag_service.classify_article(title=title)
+                self.assertIn(expected, result.tags)
+                self.assertNotIn("软件工程", result.tags)
+                self.assertTrue(result.rationale[expected])
 
 
 if __name__ == "__main__":
