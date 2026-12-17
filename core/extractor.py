@@ -84,7 +84,8 @@ class _CleanMarkdownHTMLParser(HTMLParser):
     def _is_noise_element(self, tag: str, attrs_dict: dict[str, str]) -> bool:
         if tag in {"html", "body"}:
             return False
-        cls = attrs_dict.get("class", "")
+        # arXiv wraps the entire page, including main, in flex-wrap-footer.
+        cls = " ".join(c for c in attrs_dict.get("class", "").split() if c != "flex-wrap-footer")
         el_id = attrs_dict.get("id", "")
         role = attrs_dict.get("role", "").lower()
         if role in {"navigation", "complementary", "contentinfo"}:

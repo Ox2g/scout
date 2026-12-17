@@ -55,6 +55,13 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_footer_layout_wrapper_keeps_the_paper_abstract(self):
+        doc = extract_ordinary_webpage("https://arxiv.org/abs/1234.56789", """
+            <div class="flex-wrap-footer"><main><blockquote class="abstract">论文摘要</blockquote></main>
+            <div class="site-footer">页脚广告</div></div>""")
+        self.assertIn("论文摘要", doc.body_markdown)
+        self.assertNotIn("页脚广告", doc.body_markdown)
+
     def test_void_tags_never_swallow_following_article_or_leak_footer(self):
         for void in ("<img src='/logo'>", "<input>", "<br>", "<link>", "<meta/>", "<img/>"):
             with self.subTest(void=void):
