@@ -55,7 +55,8 @@ public final class SQLiteStore {
     }
 
     private var revisions: [String: Int64] = [:]
-    private var records: [String: ArticleRecord] = [:]
+    private var orderedRecords: [ArticleRecord] = []
+    private(set) var reusedOrder = false
     private(set) var decodedCount = 0
     public private(set) var listChanged = true
 
@@ -94,31 +95,35 @@ public final class SQLiteStore {
         var changed: [String] = []
         if tracked {
             try rows(db, "SELECT article_id, revision FROM article_revisions") { row in
-                let id = columnText(row, 0)!
+                guard let id = columnText(row, 0) else { return }
                 let revision = sqlite3_column_int64(row, 1)
                 current[id] = revision
                 if revisions[id] != revision { changed.append(id) }
             }
         }
-        let delta = tracked && !records.isEmpty && changed.count <= current.count / 2
+        let delta = tracked && !orderedRecords.isEmpty && changed.count <= current.count / 2
+        reusedOrder = delta && changed.isEmpty && revisions.count == current.count
+        if reusedOrder {
+            listChanged = false
+            return orderedRecords
+        }
         var results: [ArticleRecord]
         if delta {
             let updates = changed.isEmpty ? [] : try readArticles(db, ids: String(decoding: JSONEncoder().encode(changed), as: UTF8.self))
-            var next = records.filter { current[$0.key] != nil }
+            var next = Dictionary(uniqueKeysWithValues: orderedRecords.map { ($0.id, $0) })
             for article in updates { next[article.id] = article }
             results = []
             try rows(db, "SELECT id FROM articles ORDER BY COALESCE(created_date, '') DESC, updated_at_utc DESC") { row in
-                if let article = next[columnText(row, 0)!] { results.append(article) }
+                if let id = columnText(row, 0), let article = next[id] { results.append(article) }
             }
             guard results.count == current.count else {
                 throw SQLiteStoreError.stepFailed("文章列表版本不一致，请重新扫描")
             }
-            records = next
         } else {
             results = try readArticles(db, ids: nil)
-            records = tracked ? Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0) }) : [:]
         }
-        listChanged = !delta || !changed.isEmpty || revisions.count != current.count
+        orderedRecords = tracked ? results : []
+        listChanged = true
         revisions = current
         return results
     }

@@ -131,9 +131,14 @@ final class ScoutCoreTests: XCTestCase {
             XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
             XCTAssertEqual(try store.fetchArticles(), try SQLiteStore(dbPath: path.path).fetchArticles(), sql)
             XCTAssertEqual(store.decodedCount, count, sql)
+            XCTAssertEqual(store.listChanged, sql != "SELECT 1")
+            if sql == "SELECT 1" {
+                XCTAssertTrue(store.reusedOrder)
+            }
         }
         XCTAssertEqual(sqlite3_exec(db, "UPDATE tags SET name=name || 'x'", nil, nil, nil), SQLITE_OK)
         XCTAssertEqual(try store.fetchArticles(), try SQLiteStore(dbPath: path.path).fetchArticles())
+        XCTAssertFalse(store.reusedOrder)
     }
 
     func testLibraryOrderPlan() throws {
