@@ -55,6 +55,18 @@ SYNTHETIC_BLOG_HTML = """<!DOCTYPE html>
 
 
 class TestS04WebpageClipper(unittest.TestCase):
+    def test_main_story_beats_related_article_cards_and_header_images(self):
+        doc = extract_ordinary_webpage("https://example.org", """
+            <a href="#main">Skip to main content</a><img src="/logo">
+            <main><h1>印度合作</h1><p>ANRF</p><img src="/figure">
+            <p>WeatherNext</p><section class="news-group"><article class="card">
+            <img src="/promo">其他新闻</article></section></main>站外信息""")
+        self.assertIn("ANRF", doc.body_markdown)
+        self.assertIn("WeatherNext", doc.body_markdown)
+        for noise in ("Skip to", "其他新闻", "站外信息"):
+            self.assertNotIn(noise, doc.body_markdown)
+        self.assertEqual([a.url for a in doc.images], ["https://example.org/figure"])
+
     def test_footer_layout_wrapper_keeps_the_paper_abstract(self):
         doc = extract_ordinary_webpage("https://arxiv.org/abs/1234.56789", """
             <div class="flex-wrap-footer"><main><blockquote class="abstract">论文摘要</blockquote></main>

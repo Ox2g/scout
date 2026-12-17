@@ -64,6 +64,8 @@ class _CleanMarkdownHTMLParser(HTMLParser):
         self._link_stack: list[tuple[str, list[str]]] = []
 
         self._all_chunks: list[str] = []
+        self._in_main = False
+        self._main_chunks: list[str] = []
         self._article_chunks: list[str] = []
         self.images: list[ImageAsset] = []
         self._seen_img_urls: set[str] = set()
@@ -71,6 +73,8 @@ class _CleanMarkdownHTMLParser(HTMLParser):
     def _active_chunks(self) -> list[str]:
         if self._in_article:
             return self._article_chunks
+        if self._in_main:
+            return self._main_chunks
         return self._all_chunks
 
     def _emit(self, text: str) -> None:
@@ -88,6 +92,8 @@ class _CleanMarkdownHTMLParser(HTMLParser):
         cls = " ".join(c for c in attrs_dict.get("class", "").split() if c != "flex-wrap-footer")
         el_id = attrs_dict.get("id", "")
         role = attrs_dict.get("role", "").lower()
+        if {"news-group", "news-group-section", "uni-article-newsletter"} & set(cls.split()):
+            return True
         if role in {"navigation", "complementary", "contentinfo"}:
             return True
         if cls and _NOISE_CLASS_OR_ID_RE.search(cls):
@@ -136,6 +142,8 @@ class _CleanMarkdownHTMLParser(HTMLParser):
             if self._in_target:
                 self._target_depth += 1
 
+        if tag == "main" and not self.target_container_id:
+            self._in_main = True
         if tag == "article" and not self.target_container_id:
             self._article_found = True
             self._in_article = True
@@ -221,6 +229,8 @@ class _CleanMarkdownHTMLParser(HTMLParser):
                 self._in_target = False
                 return
 
+        if tag == "main":
+            self._in_main = False
         if self._in_article:
             self._article_depth -= 1
             if tag == "article" or self._article_depth <= 0:
@@ -284,7 +294,7 @@ class _CleanMarkdownHTMLParser(HTMLParser):
             self._emit(" ")
 
     def result_markdown(self) -> str:
-        raw = "".join(self._article_chunks if self._article_found and self._article_chunks else self._all_chunks)
+        raw = "".join(self._article_chunks or self._main_chunks or self._all_chunks)
         lines = [line.rstrip() for line in raw.splitlines()]
         collapsed = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
         return collapsed
@@ -315,7 +325,7 @@ def extract_ordinary_webpage(url: str, raw_html: str) -> ExtractedDocument:
         authors=authors,
         published_date=parser.published_date,
         description=parser.description,
-        images=parser.images,
+        images=[asset for asset in parser.images if f"]({asset.url})" in body],
         source_type="webpage",
     )
 
