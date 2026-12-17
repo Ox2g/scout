@@ -178,10 +178,11 @@ class TagSyncService:
                         (ts, article_id, prior_row["id"]),
                     )
 
-        conn.execute(
-            "UPDATE articles SET last_synced_tags_json = ?, updated_at_utc = ? WHERE id = ?",
-            (json.dumps(current_canonical_names, ensure_ascii=False), ts, article_id),
-        )
+        if current_canonical_names != prior_synced:
+            conn.execute(
+                "UPDATE articles SET last_synced_tags_json = ?, updated_at_utc = ? WHERE id = ?",
+                (json.dumps(current_canonical_names, ensure_ascii=False), ts, article_id),
+            )
         return current_canonical_names
 
     def assign_article_tags(

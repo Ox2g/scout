@@ -247,47 +247,20 @@ class ClippingScanner:
                         summary_version += 1
                     # Keep original created_date if disk file doesn't have one
                     effective_created = created or target_row["created_date"]
-                    conn.execute(
-                        """
-                        UPDATE articles
-                        SET source_url = ?,
-                            normalized_url = ?,
-                            relative_path = ?,
-                            title = ?,
-                            authors_json = ?,
-                            published_date = ?,
-                            created_date = ?,
-                            description = ?,
-                            summary = ?,
-                            summary_version = ?,
-                            status = ?,
-                            source_type = ?,
-                            frontmatter_snapshot_json = ?,
-                            content_hash = ?,
-                            conflict_details = ?,
-                            updated_at_utc = ?
-                        WHERE id = ?
-                        """,
-                        (
-                            source_url,
-                            stored_norm_url,
-                            rel_path,
-                            title,
-                            json.dumps(authors, ensure_ascii=False),
-                            published,
-                            effective_created,
-                            description,
-                            summary,
-                            summary_version,
-                            status,
-                            source_type,
-                            fm_snapshot,
-                            content_hash,
-                            conflict_details,
-                            now,
-                            article_id,
-                        ),
+                    values = dict(
+                        source_url=source_url, normalized_url=stored_norm_url, relative_path=rel_path,
+                        title=title, authors_json=json.dumps(authors, ensure_ascii=False),
+                        published_date=published, created_date=effective_created, description=description,
+                        summary=summary, summary_version=summary_version, status=status,
+                        source_type=source_type, frontmatter_snapshot_json=fm_snapshot,
+                        content_hash=content_hash, conflict_details=conflict_details,
                     )
+                    if any(target_row[key] != value for key, value in values.items()):
+                        assignments = ", ".join(f"{key} = :{key}" for key in values)
+                        conn.execute(
+                            f"UPDATE articles SET {assignments}, updated_at_utc = :now WHERE id = :id",
+                            dict(values, now=now, id=article_id),
+                        )
 
                 # Sync frontmatter tags if hook registered and frontmatter valid
                 if self.tag_sync_hook and parsed.has_frontmatter and parsed.frontmatter_valid:
@@ -322,7 +295,8 @@ class ClippingScanner:
                     disk_file = self.vault_root / row["relative_path"]
                     if not disk_file.exists():
                         conn.execute(
-                            "UPDATE articles SET status = 'offline_or_missing', updated_at_utc = ? WHERE id = ?",
+                            "UPDATE articles SET status = 'offline_or_missing', updated_at_utc = ? "
+                            "WHERE id = ? AND status != 'offline_or_missing'",
                             (now, row["id"]),
                         )
                         report.missing_on_disk_count += 1

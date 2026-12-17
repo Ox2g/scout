@@ -8,6 +8,26 @@ from tests.fixtures.synthetic_vault import create_legacy_compatibility_vault
 
 
 class TestS01Scanner(unittest.TestCase):
+    def test_rescan_only_invalidates_changed_files(self):
+        from core.tags_sync import TagSyncService
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = ScoutDatabase(root / "scout.sqlite3")
+            db.migrate()
+            create_legacy_compatibility_vault(root)
+            scanner = ClippingScanner(db=db, vault_root=root,
+                                      tag_sync_hook=TagSyncService(db).sync_from_frontmatter)
+            def versions():
+                scanner.scan()
+                with db.connect() as conn:
+                    return dict(conn.execute("SELECT article_id, revision FROM article_revisions"))
+            versions()
+            before = versions()
+            self.assertEqual(before, versions())
+            with next((root / "Clippings").glob("*.md")).open("a") as f:
+                f.write("\n新内容")
+            self.assertEqual(len(versions().items() - before.items()), 1)
+
     def test_scan_legacy_fixtures_twice_without_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
