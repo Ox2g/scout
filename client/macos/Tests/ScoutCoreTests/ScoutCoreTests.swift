@@ -35,6 +35,31 @@ final class ScoutCoreTests: XCTestCase {
         measureMS("tags") { facets.results(articles, c).0.count }
     }
 
+    func testLibrarySearch() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = root.appendingPathComponent("library.db")
+        let vault = root.appendingPathComponent("vault")
+        try seedDatabase(at: db, vaultURL: vault)
+        let articles = try SQLiteStore(dbPath: db.path).fetchArticles()
+        let a = try XCTUnwrap(articles.first { $0.summary?.isEmpty == false })
+        let file = vault.appendingPathComponent(a.relativePath)
+        try "---\nsecret: 私有字段\n---\n中文短词 A\"BC OR *".write(to: file, atomically: true, encoding: .utf8)
+        let search = try LibrarySearch(path: root.appendingPathComponent("search.db").path)
+        XCTAssertEqual(try search.sync([a], vault: vault), 1)
+        XCTAssertEqual(try search.sync([a], vault: vault), 0)
+        for q in ["短", "短词", "中文短", "a\"bc", "OR *", a.title, a.summary!] {
+            XCTAssertEqual(try search.match(q), [a.id], q)
+        }
+        XCTAssertEqual(try search.match("私有字段"), [])
+        try "修改之后".write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try search.sync([a], vault: vault), 1)
+        XCTAssertEqual(try search.match("中文短"), [])
+        XCTAssertEqual(try search.match("修改之后"), [a.id])
+        _ = try search.sync([], vault: vault)
+        XCTAssertEqual(try search.match("修改之后"), [])
+    }
+
     func testLibraryDelta() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

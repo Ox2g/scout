@@ -107,7 +107,7 @@ public enum MarkdownLoader {
         )
     }
 
-    private static func splitFrontmatter(_ text: String) -> ([String: String], String) {
+    static func splitFrontmatter(_ text: String) -> ([String: String], String) {
         let lines = text.components(separatedBy: .newlines)
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else {
             return ([:], text)
