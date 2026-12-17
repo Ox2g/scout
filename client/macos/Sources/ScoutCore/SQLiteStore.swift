@@ -54,9 +54,76 @@ public final class SQLiteStore {
         return arr
     }
 
+    private var revisions: [String: Int64] = [:]
+    private var records: [String: ArticleRecord] = [:]
+    private(set) var decodedCount = 0
+    public private(set) var listChanged = true
+
+    private func rows(_ db: OpaquePointer, _ sql: String, ids: String? = nil,
+                      visit: (OpaquePointer) -> Void) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw SQLiteStoreError.prepareFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        defer { sqlite3_finalize(stmt) }
+        if let ids, sqlite3_bind_text(stmt, 1, ids, -1, SQLITE_TRANSIENT) != SQLITE_OK {
+            throw SQLiteStoreError.stepFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        var status = sqlite3_step(stmt)
+        while status == SQLITE_ROW {
+            visit(stmt)
+            status = sqlite3_step(stmt)
+        }
+        guard status == SQLITE_DONE else {
+            throw SQLiteStoreError.stepFailed(String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
     public func fetchArticles() throws -> [ArticleRecord] {
         let db = try openConnection()
         defer { sqlite3_close(db) }
+
+        guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else {
+            throw SQLiteStoreError.stepFailed(String(cString: sqlite3_errmsg(db)))
+        }
+        defer { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) }
+        decodedCount = 0
+        let tracked = sqlite3_table_column_metadata(db, nil, "article_revisions", "revision",
+                                                    nil, nil, nil, nil, nil) == SQLITE_OK
+        var current: [String: Int64] = [:]
+        var changed: [String] = []
+        if tracked {
+            try rows(db, "SELECT article_id, revision FROM article_revisions") { row in
+                let id = columnText(row, 0)!
+                let revision = sqlite3_column_int64(row, 1)
+                current[id] = revision
+                if revisions[id] != revision { changed.append(id) }
+            }
+        }
+        let delta = tracked && !records.isEmpty && changed.count <= current.count / 2
+        var results: [ArticleRecord]
+        if delta {
+            let updates = changed.isEmpty ? [] : try readArticles(db, ids: String(decoding: JSONEncoder().encode(changed), as: UTF8.self))
+            var next = records.filter { current[$0.key] != nil }
+            for article in updates { next[article.id] = article }
+            results = []
+            try rows(db, "SELECT id FROM articles ORDER BY COALESCE(created_date, '') DESC, updated_at_utc DESC") { row in
+                if let article = next[columnText(row, 0)!] { results.append(article) }
+            }
+            guard results.count == current.count else {
+                throw SQLiteStoreError.stepFailed("文章列表版本不一致，请重新扫描")
+            }
+            records = next
+        } else {
+            results = try readArticles(db, ids: nil)
+            records = tracked ? Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0) }) : [:]
+        }
+        listChanged = !delta || !changed.isEmpty || revisions.count != current.count
+        revisions = current
+        return results
+    }
+
+    private func readArticles(_ db: OpaquePointer, ids: String?) throws -> [ArticleRecord] {
 
         // First fetch active tags per article
         var tagsByArticle: [String: [String]] = [:]
@@ -65,15 +132,12 @@ public final class SQLiteStore {
             FROM article_tags at
             JOIN tags t ON t.id = at.tag_id
             WHERE at.suppressed = 0 AND t.status = 'active' AND t.kind != 'system'
+            \(ids == nil ? "" : "AND at.article_id IN (SELECT value FROM json_each(?))")
             ORDER BY t.name ASC
             """
-        var tagStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, tagSQL, -1, &tagStmt, nil) == SQLITE_OK {
-            defer { sqlite3_finalize(tagStmt) }
-            while sqlite3_step(tagStmt) == SQLITE_ROW {
-                if let aid = columnText(tagStmt, 0), let name = columnText(tagStmt, 1) {
-                    tagsByArticle[aid, default: []].append(name)
-                }
+        try rows(db, tagSQL, ids: ids) { tagStmt in
+            if let aid = columnText(tagStmt, 0), let name = columnText(tagStmt, 1) {
+                tagsByArticle[aid, default: []].append(name)
             }
         }
 
@@ -96,16 +160,12 @@ public final class SQLiteStore {
                 a.content_hash, \(choice), a.conflict_details
             FROM articles a
             LEFT JOIN recommendations r ON r.article_id = a.id AND r.is_current = 1
+            \(ids == nil ? "" : "WHERE a.id IN (SELECT value FROM json_each(?))")
             ORDER BY COALESCE(a.created_date, '') DESC, a.updated_at_utc DESC
             """
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            throw SQLiteStoreError.prepareFailed(String(cString: sqlite3_errmsg(db)))
-        }
-        defer { sqlite3_finalize(stmt) }
-
         var results: [ArticleRecord] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        try rows(db, sql, ids: ids) { stmt in
+            decodedCount += 1
             let id = columnText(stmt, 0) ?? ""
             let allTags = Facets.shared.visible(tagsByArticle[id] ?? [])
 

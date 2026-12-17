@@ -35,6 +35,34 @@ final class ScoutCoreTests: XCTestCase {
         measureMS("tags") { facets.results(articles, c).0.count }
     }
 
+    func testLibraryDelta() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("test.db")
+        try seedDatabase(at: path, vaultURL: dir.appendingPathComponent("vault"))
+        let store = try SQLiteStore(dbPath: path.path)
+        let initial = try store.fetchArticles()
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let id = try XCTUnwrap(initial.first(where: { !$0.tags.isEmpty })).id
+        for (sql, count) in [
+            ("SELECT 1", 0),
+            ("UPDATE articles SET title='新标题', created_date=NULL WHERE id='\(id)'", 1),
+            ("UPDATE recommendations SET rationale='changed' WHERE article_id='\(id)'", 1),
+            ("UPDATE article_tags SET suppressed=1 WHERE article_id='\(id)'", 1),
+            ("UPDATE article_tags SET suppressed=0 WHERE article_id='\(id)'", 1),
+            ("DELETE FROM articles WHERE id='\(id)'", 0),
+            ("INSERT INTO articles(id,title,relative_path,created_at_utc,updated_at_utc) VALUES ('new','新','new.md','1','1')", 1)
+        ] {
+            XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+            XCTAssertEqual(try store.fetchArticles(), try SQLiteStore(dbPath: path.path).fetchArticles(), sql)
+            XCTAssertEqual(store.decodedCount, count, sql)
+        }
+        XCTAssertEqual(sqlite3_exec(db, "UPDATE tags SET name=name || 'x'", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(try store.fetchArticles(), try SQLiteStore(dbPath: path.path).fetchArticles())
+    }
+
     func testLibraryOrderPlan() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -316,8 +316,17 @@ final class AppViewModel: ObservableObject {
     func reload() {
         errorMessage = nil
         do {
-            let index = try IndexContents(vault)
-            installIndex(index)
+            if let store, store.dbPath == vault.databasePath {
+                let articles = try store.fetchArticles()
+                if store.listChanged {
+                    allArticles = articles
+                    facetIndex = FacetIndex(articles)
+                    multiSelectedIDs.formIntersection(articles.map(\.id))
+                }
+                refreshFilters(reloadDocument: true)
+            } else {
+                installIndex(try IndexContents(vault))
+            }
         } catch {
             self.errorMessage = error.localizedDescription
         }
