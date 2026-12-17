@@ -65,13 +65,16 @@
 | S28–S30 | 2026-12-14 Python 3.12 和 3.15 各通过 106 项。只读回放 14 个标签，截断标题 9 个唯一匹配、5 个歧义，完整标题得到 13 篇，重复位置正确。隔离库验证已存短链和本地 curl 样本收录、再次查重。见[批量技能](../../../skills/scout-wechat-batch/SKILL.md) | 2026-12-14 用户验收通过，已合入本地 master（cb244fe）。项目共享副本、WorkBuddy 本地副本与安装包均与源码一致，四个宿主标识的离线 CLI 验证通过。缓存无法证明标签实时状态，未实测各宿主新会话加载及在线抓取 |
 
 验证入口为 `python3.11 -B -m unittest discover -s tests -t .`（也可用更新版本）、`swift test --package-path client/macos`、`python3.11 -B scripts/ops/verify_hosts.py` 和 `bash scripts/ops/launch_acceptance_app.sh`。返修提交保存在 `feature/scout-mvp`，等待用户验收。
-## 多维标签升级（planned）
+
+## 多维标签升级（implemented，待人工验收）
 
 按[标签规约](tags.md)保护手工修改。以下为本轮验收清单。
 
 | ID | 依赖 | 交付和验证 | 状态 |
 |---|---|---|---|
-| V1 | 无 | 主题、类型、实体独立分类，复测误判样本和上限 | planned |
-| V2 | V1 | 侧栏分组、父级去重、组合筛选和阅读区，Swift 测试及启动 | planned |
-| V3 | V1 | 全库预览、备份、幂等重打及恢复，隔离库往返验证 | planned |
-| V4 | V2、V3 | 全量核对标签、冲突、文件完整性和客户端验收 | planned |
+| V1 | 无 | 主题、类型、实体独立分类，复测误判样本和上限 | implemented |
+| V2 | V1 | 侧栏分组、父级去重、组合筛选和阅读区，Swift 测试及启动 | implemented |
+| V3 | V1 | 全库预览、备份、幂等重打及恢复，隔离库往返验证 | implemented |
+| V4 | V2、V3 | 全量核对标签、冲突、文件完整性和客户端验收 | implemented |
+
+2026-12-17 通过 Python 140 项及 Swift 38 项。隔离全库执行、重复预览及逐文件恢复通过。macOS 实测「AI 编程」「案例」「Anthropic」逐项组合与 SQLite 查询一致。人工验收通过后集成。

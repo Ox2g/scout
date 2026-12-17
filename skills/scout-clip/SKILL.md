@@ -51,6 +51,7 @@ description: 将网页、公众号、X 状态和长文收录到 Scout，生成�
 
    - 若遇到登录页、验证码页、访问受限页或仅有 X 卡片预览，严禁伪造摘要或保存截断页面；由 CLI 记录 `pending_retry` 并向用户说明重试原因。
 4. **调用统一本地入口保存、打标与推荐**：
+   按 Scout 源码根目录的 `client/macos/Sources/ScoutCore/Resources/facets.json` 和 `docs/features/scout-mvp/tags.md` 阅读词表，结合正文判断主旨。通过 `--tags` 传入逗号分隔的完整标签，选 1 至 3 个主题、至多一个主要内容类型及直接相关实体。没有具体主题时用「其他」。例如 `--tags "AI 编程,案例,Anthropic,Claude Code"`。不要因文中提到发布就把研究归入工具发布。
    将多行 Markdown 作为单个参数传给 `--summary`，保留真实换行和空行，用参数数组或安全引用避免 Shell 展开正文中的反引号等字符。
    ```bash
    python3 -m core.cli --host "<HOST_NAME>" clip "<URL>" \
