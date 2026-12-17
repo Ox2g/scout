@@ -2,6 +2,23 @@ import Foundation
 import CryptoKit
 import SQLite3
 
+public actor SearchWorker {
+    private var index: LibrarySearch?
+
+    public init() {}
+
+    public func matches(_ text: String, articles: [ArticleRecord], root: URL, path: String) throws -> Set<String> {
+        try Task.checkCancellation()
+        if index == nil {
+            let next = try LibrarySearch(path: path + ".fts")
+            _ = try next.sync(articles, vault: root)
+            index = next
+        }
+        try Task.checkCancellation()
+        return try index!.match(text)
+    }
+}
+
 /// A rebuildable sidecar. Only the search worker owns its connection.
 final class LibrarySearch {
     private let db: OpaquePointer

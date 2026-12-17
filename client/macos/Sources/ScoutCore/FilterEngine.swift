@@ -55,6 +55,7 @@ public struct ArticleFilterCriteria: Codable, Equatable, Sendable {
     }
     public var selectedTagNames: Set<String> = []
     public var searchQuery: String = ""
+    public var fullText: Bool?
     public var dateMode: DateFilterMode = .all
     public var tierFilter: String? = nil
 

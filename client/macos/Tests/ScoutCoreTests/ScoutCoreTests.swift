@@ -33,6 +33,33 @@ final class ScoutCoreTests: XCTestCase {
         c.searchQuery = ""
         c.selectedTagNames = ["AI 智能体"]
         measureMS("tags") { facets.results(articles, c).0.count }
+        let search = try LibrarySearch(path: path + ".fts")
+        let vault = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("vault")
+        let start = Date()
+        let built = try search.sync(articles, vault: vault)
+        print("BENCH sync", built, Date().timeIntervalSince(start))
+        for q in ["Agent", "人工智能", "模型"] {
+            try measureMS(q) { try search.match(q).count }
+        }
+    }
+
+    @MainActor
+    func testLibraryScope() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = try filterFixture(dir)
+        let a = try XCTUnwrap(vm.allArticles.first)
+        try "只在正文出现".write(to: dir.appendingPathComponent(a.relativePath), atomically: true, encoding: .utf8)
+        vm.criteria.searchQuery = "只在正文"
+        XCTAssertTrue(vm.filteredArticles.isEmpty)
+        vm.criteria.fullText = true
+        for _ in 0..<200 where vm.searching { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(vm.filteredArticles.map(\.id), [a.id])
+        vm.criteria.searchQuery = "模型"
+        vm.criteria.fullText = false
+        vm.criteria.searchQuery = ""
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(vm.filteredArticles, vm.allArticles)
     }
 
     func testLibrarySearch() throws {

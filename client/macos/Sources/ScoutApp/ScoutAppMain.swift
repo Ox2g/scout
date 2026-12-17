@@ -288,10 +288,18 @@ struct MainWindowView: View {
             VStack(spacing: 8) {
                 activeFilters
                 HStack {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("搜索文章标题…", text: $vm.criteria.searchQuery)
+                    Picker("搜索范围", selection: Binding(
+                        get: { vm.criteria.fullText == true },
+                        set: { vm.criteria.fullText = $0 ? true : nil }
+                    )) {
+                        Text("标题").tag(false)
+                        Text("全文").tag(true)
+                    }.labelsHidden().frame(width: 66).controlSize(.small)
+                    TextField(vm.criteria.fullText == true ? "标题、摘要、正文…" : "搜索文章标题…", text: $vm.criteria.searchQuery)
                         .textFieldStyle(.plain)
+                    if vm.searching {
+                        ProgressView().controlSize(.small).help("正在更新索引并搜索本地文章")
+                    }
                     if !vm.criteria.searchQuery.isEmpty {
                         Button {
                             vm.criteria.searchQuery = ""

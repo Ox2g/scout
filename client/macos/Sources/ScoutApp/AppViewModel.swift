@@ -189,11 +189,42 @@ final class AppViewModel: ObservableObject {
         refreshFilters()
     }
 
+    private var searchWorker = SearchWorker()
+    private var searchTask: Task<Void, Never>?
+    @Published private(set) var searching = false
+
     private func refreshFilters(reloadDocument: Bool = false) {
         guard !replacingFilters else { return }
+        searchTask?.cancel()
+        if reloadDocument { searchWorker = SearchWorker() }
         var active = criteria
         active.dateMode = collectionDateFilter.mode()
-        (filteredArticles, tags) = facetIndex.results(allArticles, active)
+        let query = active.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if active.fullText == true && !query.isEmpty {
+            active.searchQuery = ""
+            filteredArticles = []
+            searching = true
+            searchTask = Task { [weak self, searchWorker, allArticles, vault] in
+                do {
+                    try await Task.sleep(nanoseconds: 120_000_000)
+                    let ids = try await searchWorker.matches(query, articles: allArticles,
+                                                             root: vault.vaultRoot, path: vault.databasePath)
+                    guard !Task.isCancelled, let self else { return }
+                    self.applyResults(allArticles.filter { ids.contains($0.id) }, active, reloadDocument)
+                } catch {
+                    guard !Task.isCancelled, let self else { return }
+                    self.errorMessage = "全文检索失败，可切换到标题搜索。\(error.localizedDescription)"
+                    self.applyResults([], active, reloadDocument)
+                }
+            }
+            return
+        }
+        applyResults(allArticles, active, reloadDocument)
+    }
+
+    private func applyResults(_ articles: [ArticleRecord], _ active: ArticleFilterCriteria, _ reloadDocument: Bool) {
+        (filteredArticles, tags) = facetIndex.results(articles, active)
+        searching = false
         if !reloadDocument { isComparing = false }
         let next = filteredArticles.first { $0.id == readingAnchor }
             ?? filteredArticles.first { $0.id == selectedArticleID }
