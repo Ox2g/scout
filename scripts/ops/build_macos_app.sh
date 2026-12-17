@@ -31,6 +31,7 @@ if [[ -n "${SCOUT_PYTHON:-}" ]]; then
   plutil -insert ScoutPythonExecutable -string "$PYTHON_BIN" "$CONTENTS/Info.plist"
 fi
 install -m 644 "$MACOS_DIR/Sources/ScoutCore/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
+install -m 644 "$MACOS_DIR/Sources/ScoutCore/Resources/facets.json" "$CONTENTS/Resources/facets.json"
 install -m 644 "$REPO_ROOT/docs/ops/agent-skills.md" "$CONTENTS/Resources/agent-skills.md"
 TEMP_BINARY="$(mktemp "$CONTENTS/MacOS/.ScoutApp.XXXXXX")"
 trap 'rm -f "$TEMP_BINARY"' EXIT

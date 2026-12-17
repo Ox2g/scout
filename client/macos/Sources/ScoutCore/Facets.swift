@@ -1,0 +1,39 @@
+import Foundation
+
+public struct Facets: Decodable, Sendable {
+    public let groups: [String: [String]]
+    public let formats: [String]
+    public let entities: [String]
+    public static let shared: Facets = {
+        let url = Bundle.main.url(forResource: "facets", withExtension: "json")
+            ?? Bundle.module.url(forResource: "facets", withExtension: "json")!
+        return try! JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+    }()
+
+    public enum Dimension: String, CaseIterable, Sendable {
+        case topic = "知识主题", format = "内容类型", entity = "知识实体"
+    }
+
+    public func dimension(_ name: String) -> Dimension {
+        if formats.contains(name) { return .format }
+        if entities.contains(name) { return .entity }
+        return .topic
+    }
+
+    public func parent(_ name: String) -> String? {
+        groups.first { $0.value.contains(name) }?.key
+    }
+
+    public func expanded(_ names: [String]) -> Set<String> {
+        Set(names + names.compactMap(parent))
+    }
+
+    public func counted(_ articles: [ArticleRecord]) -> [TagItem] {
+        var counts: [String: Int] = [:]
+        for article in articles {
+            for name in expanded(article.tags) { counts[name, default: 0] += 1 }
+        }
+        return counts.map { TagItem(id: $0.key, name: $0.key, definition: "", articleCount: $0.value) }
+            .sorted { $0.articleCount == $1.articleCount ? $0.name < $1.name : $0.articleCount > $1.articleCount }
+    }
+}

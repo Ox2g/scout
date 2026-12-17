@@ -382,6 +382,21 @@ final class ScoutCoreTests: XCTestCase {
         XCTAssertEqual(multiFiltered.count, 1)
         XCTAssertEqual(multiFiltered.first?.title, "X状态-工具新版本快讯")
 
+        multiCriteria.selectedTagNames = ["AI 智能体", "软件工程"]
+        let union = articles.filter { !Set($0.tags).isDisjoint(with: ["AI 智能体", "上下文与记忆", "软件工程"]) }
+        XCTAssertEqual(FilterEngine.apply(articles: articles, criteria: multiCriteria), union)
+        XCTAssertFalse(union.isEmpty)
+        multiCriteria.matchAllTags = true
+        XCTAssertEqual(FilterEngine.apply(articles: articles, criteria: multiCriteria),
+                       articles.filter { Set($0.tags).isSuperset(of: multiCriteria.selectedTagNames) })
+        for (parent, children) in Facets.shared.groups {
+            for child in children {
+                XCTAssertEqual(Facets.shared.expanded([child, parent, child]), [parent, child])
+            }
+        }
+        XCTAssertEqual(Facets.shared.dimension("Anthropic"), .entity)
+        XCTAssertEqual(Facets.shared.dimension("案例"), .format)
+
         // Title keyword search + date range combination
         var comboCriteria = ArticleFilterCriteria()
         comboCriteria.searchQuery = "记忆"

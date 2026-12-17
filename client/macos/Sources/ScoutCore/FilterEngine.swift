@@ -42,6 +42,7 @@ public enum SidebarScope: Equatable, Sendable {
 
 public struct ArticleFilterCriteria: Equatable, Sendable {
     public var scope: SidebarScope = .all
+    public var matchAllTags = false
     public var selectedTagNames: Set<String> = []
     public var searchQuery: String = ""
     public var dateMode: DateFilterMode = .all
@@ -68,6 +69,8 @@ public enum FilterEngine {
         let today = todayString ?? todayDateString()
         let query = criteria.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
+        let facets = Facets.shared
+        let selected = Dictionary(grouping: criteria.selectedTagNames, by: facets.dimension)
         return articles.filter { article in
             // 1. Sidebar scope
             switch criteria.scope {
@@ -95,11 +98,13 @@ public enum FilterEngine {
                 if !end.isEmpty && created > end { return false }
             }
 
-            // 3. Multi-tag intersection
-            if !criteria.selectedTagNames.isEmpty {
-                let articleTagSet = Set(article.tags)
-                if !criteria.selectedTagNames.isSubset(of: articleTagSet) {
-                    return false
+            // Same dimension uses the selected mode. Different dimensions always intersect.
+            if !selected.isEmpty {
+                let names = facets.expanded(article.tags)
+                for group in selected.values {
+                    if criteria.matchAllTags ? !names.isSuperset(of: group) : names.isDisjoint(with: group) {
+                        return false
+                    }
                 }
             }
 
