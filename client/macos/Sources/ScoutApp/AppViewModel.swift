@@ -63,7 +63,8 @@ final class AppViewModel: ObservableObject {
     @Published var showsSkillInstallGuide = false
     @Published var vaultSettingsError: String?
     @Published var allArticles: [ArticleRecord] = []
-    @Published var tags: [TagItem] = []
+    private var facetIndex = FacetIndex([])
+    @Published private(set) var tags: [TagItem] = []
     @Published var criteria = ArticleFilterCriteria() {
         didSet { if oldValue != criteria { refreshFilters() } }
     }
@@ -123,7 +124,7 @@ final class AppViewModel: ObservableObject {
         guard !replacingFilters else { return }
         var active = criteria
         active.dateMode = collectionDateFilter.mode()
-        filteredArticles = FilterEngine.apply(articles: allArticles, criteria: active)
+        (filteredArticles, tags) = facetIndex.results(allArticles, active)
         if !reloadDocument { isComparing = false }
         let next = filteredArticles.first { $0.id == readingAnchor }
             ?? filteredArticles.first { $0.id == selectedArticleID }
@@ -256,19 +257,19 @@ final class AppViewModel: ObservableObject {
     private struct IndexContents {
         let store: SQLiteStore
         let articles: [ArticleRecord]
-        let tags: [TagItem]
+        let facets: FacetIndex
 
         init(_ vault: VaultSelection) throws {
             store = try SQLiteStore(dbPath: vault.databasePath)
             articles = try store.fetchArticles()
-            tags = Facets.shared.counted(articles)
+            facets = FacetIndex(articles)
         }
     }
 
     private func installIndex(_ index: IndexContents) {
         store = index.store
         allArticles = index.articles
-        tags = index.tags
+        facetIndex = index.facets
         multiSelectedIDs.formIntersection(index.articles.map(\.id))
         refreshFilters(reloadDocument: true)
     }

@@ -42,7 +42,17 @@ public enum SidebarScope: Equatable, Sendable {
 
 public struct ArticleFilterCriteria: Equatable, Sendable {
     public var scope: SidebarScope = .all
-    public var matchAllTags = false
+    public var allDimensions: Set<Facets.Dimension> = []
+    public var matchAllTags: Bool {
+        get { allDimensions.count == Facets.Dimension.allCases.count }
+        set { allDimensions = newValue ? Set(Facets.Dimension.allCases) : [] }
+    }
+
+    func requiresAll(_ dimension: Facets.Dimension) -> Bool { allDimensions.contains(dimension) }
+
+    func matches(_ labels: Set<String>, _ dimension: Facets.Dimension, _ tags: [String]) -> Bool {
+        requiresAll(dimension) ? labels.isSuperset(of: tags) : !labels.isDisjoint(with: tags)
+    }
     public var selectedTagNames: Set<String> = []
     public var searchQuery: String = ""
     public var dateMode: DateFilterMode = .all
@@ -101,8 +111,8 @@ public enum FilterEngine {
             // Same dimension uses the selected mode. Different dimensions always intersect.
             if !selected.isEmpty {
                 let names = facets.expanded(article.tags)
-                for group in selected.values {
-                    if criteria.matchAllTags ? !names.isSuperset(of: group) : names.isDisjoint(with: group) {
+                for (dimension, group) in selected {
+                    if !criteria.matches(names, dimension, group) {
                         return false
                     }
                 }

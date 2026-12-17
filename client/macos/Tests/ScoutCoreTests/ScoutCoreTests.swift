@@ -7,6 +7,24 @@ import XCTest
 
 final class ScoutCoreTests: XCTestCase {
     @MainActor
+    func testFilterCountsMatchOtherDimensions() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = try filterFixture(dir)
+        let order = vm.tags.map(\.name)
+        for selection: Set<String> in [["软件工程"], ["工具发布"], ["AI 智能体", "研究"]] {
+            vm.criteria.selectedTagNames = selection
+            XCTAssertEqual(order, vm.tags.map(\.name))
+            for item in vm.tags {
+                let dim = Facets.shared.dimension(item.name)
+                var test = vm.criteria
+                test.selectedTagNames = selection.filter { Facets.shared.dimension($0) != dim }
+                test.selectedTagNames.insert(item.name)
+                XCTAssertEqual(item.articleCount, FilterEngine.apply(articles: vm.allArticles, criteria: test).count)
+            }
+        }
+    }
+    @MainActor
     private func filterFixture(_ root: URL) throws -> AppViewModel {
         let db = root.appendingPathComponent("filter.sqlite3")
         if !FileManager.default.fileExists(atPath: db.path) { try seedDatabase(at: db, vaultURL: root) }
