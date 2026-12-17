@@ -7,6 +7,22 @@ import XCTest
 
 final class ScoutCoreTests: XCTestCase {
     @MainActor
+    func testFilterReadingPositionIsPerArticle() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = try filterFixture(dir)
+        let original = try XCTUnwrap(vm.allArticles.first { $0.tags.contains("软件工程") })
+        vm.selectArticle(original)
+        vm.rememberBlock(5, for: original.id)
+        vm.toggleTag("工具发布")
+        let next = try XCTUnwrap(vm.selectedArticleID)
+        XCTAssertNil(vm.readingBlock(for: next))
+        vm.rememberBlock(nil, for: original.id)
+        vm.selectScope(.all)
+        XCTAssertEqual(vm.selectedArticleID, original.id)
+        XCTAssertEqual(vm.readingBlock(for: original.id), 5)
+    }
+    @MainActor
     func testFilterSavedConditionsReopenAndDelete() throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }

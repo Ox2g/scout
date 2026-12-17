@@ -82,6 +82,10 @@ struct ArticleDetailView: View {
                     .padding(measure.inset)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .scrollPosition(id: Binding<Int?>(
+                    get: { vm.readingBlock(for: article.id) },
+                    set: { vm.rememberBlock($0, for: article.id) }
+                ), anchor: .top)
                 .frame(width: layout.articleWidth)
                 .accessibilityIdentifier("article-reader")
 
@@ -251,10 +255,12 @@ struct ArticleDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(ReadingLayout.bodyBlocks(doc.blocks, title: article.title)) { block in
-                        MarkdownBlockView(block: block)
+                    let blocks = ReadingLayout.bodyBlocks(doc.blocks, title: article.title)
+                    ForEach(blocks.indices, id: \.self) { index in
+                        MarkdownBlockView(block: blocks[index])
                     }
                 }
+                .scrollTargetLayout()
             }
         } else {
             ProgressView("读取文章正文…")

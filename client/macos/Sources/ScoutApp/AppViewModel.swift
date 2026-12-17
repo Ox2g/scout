@@ -129,6 +129,15 @@ final class AppViewModel: ObservableObject {
     }
     private var replacingFilters = false
     private var readingAnchor: String?
+    private var readingBlocks: [String: Int] = [:]
+
+    func readingBlock(for id: String) -> Int? { readingBlocks[id] }
+
+    func rememberBlock(_ block: Int?, for id: String) {
+        guard selectedArticleID == id else { return }
+        readingBlocks[id] = block
+    }
+
     private(set) var filteredArticles: [ArticleRecord] = []
 
     private let reader = ReaderState()
@@ -477,6 +486,7 @@ final class AppViewModel: ObservableObject {
             collectionDateFilter = .all
             replacingFilters = false
             readingAnchor = nil
+            readingBlocks.removeAll()
             selectedArticleID = nil
             multiSelectedIDs.removeAll()
             openedArticleIDs.removeAll()
