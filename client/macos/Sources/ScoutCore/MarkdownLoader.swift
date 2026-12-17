@@ -319,7 +319,7 @@ public enum MarkdownLoader {
             }
 
             // Paragraph
-            var paraLines: [String] = [trimmed]
+            var paraLines: [String] = [publicationText(trimmed)]
             idx += 1
             while idx < lines.count {
                 let nxt = lines[idx].trimmingCharacters(in: .whitespaces)
@@ -328,12 +328,28 @@ public enum MarkdownLoader {
                     nxt.hasPrefix("1. ") || matchRemoteImage(nxt) != nil {
                     break
                 }
-                paraLines.append(nxt)
+                paraLines.append(publicationText(nxt))
                 idx += 1
             }
             blocks.append(.paragraph(id: nextId("p"), text: paraLines.joined(separator: " ")))
         }
         return blocks
+    }
+
+    // Some clippings concatenate the labels and links of the publication header.
+    private static let publicationHeader = try! NSRegularExpression(
+        pattern: #"^Published((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2}, [0-9]{4})(?:Category(\[[^\]]+\]\(https?://[^)]+\)))?(?:Team(\[[^\]]+\]\(https?://[^)]+\)))?(Topics|Authors?)?$"#
+    )
+
+    private static func publicationText(_ line: String) -> String {
+        guard line.hasPrefix("Published"),
+              let match = publicationHeader.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))
+        else { return line }
+        let labels = ["Published ", "Category ", "Team ", ""]
+        return labels.enumerated().compactMap { index, label -> String? in
+            guard let range = Range(match.range(at: index + 1), in: line) else { return nil }
+            return label + line[range]
+        }.joined(separator: " · ")
     }
 
     private static func matchRemoteImage(_ line: String) -> (alt: String, url: String)? {

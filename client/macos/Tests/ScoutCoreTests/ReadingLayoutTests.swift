@@ -2,6 +2,21 @@ import XCTest
 @testable import ScoutCore
 
 final class ReadingLayoutTests: XCTestCase {
+    func testCollapsedPublicationMetadata() {
+        let team = "[Societal Impacts](https://www.anthropic.com/research/team/societal-impacts)"
+        let category = "[Models](https://www.anthropic.com/news/models)"
+        for (raw, display) in [
+            ("", ""), ("Authors", " · Authors"), ("Author", " · Author"), ("Topics", " · Topics"),
+            ("Team" + team, " · Team " + team),
+            ("Team" + team + "Topics", " · Team " + team + " · Topics"),
+            ("Category" + category + "Team" + team + "Topics", " · Category " + category + " · Team " + team + " · Topics")
+        ] {
+            XCTAssertEqual(parse("PublishedDec 2, 2025" + raw),
+                [.paragraph(id: "p-1", text: "Published Dec 2, 2025" + display)])
+        }
+        let prose = "PublishedDec 2, 2025Team members discussed Topics"
+        XCTAssertEqual(parse(prose), [.paragraph(id: "p-1", text: prose)])
+    }
     func testEmptyHeadingClosersAndLiteralMarkers() {
         for level in 1...6 {
             let marks = String(repeating: "#", count: level)
