@@ -31,6 +31,12 @@ class FacetMigrationTests(unittest.TestCase):
                 links = dict(conn.execute("SELECT name,source FROM article_tags JOIN tags ON tag_id=id WHERE article_id=?", (ids["eval"],)))
                 self.assertEqual(links["手工精选"], "manual_markdown")
                 self.assertIn("评测", links)
+            with db.connect() as conn:
+                conn.execute("UPDATE article_tags SET source='user_chat' WHERE article_id=? AND source='agent_auto'", (ids["eval"],))
+            with self.assertRaises(ValueError):
+                facet_batch.rollback(cfg, backup)
+            with db.connect() as conn:
+                conn.execute("UPDATE article_tags SET source='agent_auto' WHERE article_id=? AND source='user_chat'", (ids["eval"],))
             facet_batch.rollback(cfg, backup)
             self.assertEqual(before, {p: p.read_bytes() for p in paths})
             self.assertEqual(facet_batch.run(cfg), preview)

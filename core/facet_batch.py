@@ -3,6 +3,8 @@ import json
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
+from hashlib import sha256
 from collections import Counter
 from pathlib import Path
 
@@ -66,6 +68,12 @@ def _plan(conn, cfg, article, rows, scores):
     return raw, updated, checked.fields, auto, reasons
 
 
+def _link_digest(conn, aid):
+    links = [tuple(r) for r in conn.execute(
+        "SELECT * FROM article_tags WHERE article_id=? ORDER BY tag_id", (aid,))]
+    return sha256(json.dumps(links).encode()).hexdigest()
+
+
 def run(cfg, backup=None, scores=None):
     """Preview by default. A fresh backup directory enables a single locked batch."""
     db = ScoutDatabase(cfg.db_path)
@@ -80,7 +88,7 @@ def run(cfg, backup=None, scores=None):
     with vault_write_lock(cfg.clippings_dir), db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE" if backup else "BEGIN")
         if backup:
-            with sqlite3.connect(cfg.db_path.as_uri()+"?mode=ro", uri=True) as src, sqlite3.connect(backup/"before.db") as dest:
+            with closing(sqlite3.connect(cfg.db_path.as_uri()+"?mode=ro", uri=True)) as src, closing(sqlite3.connect(backup/"before.db")) as dest:
                 src.backup(dest)
                 if dest.execute("pragma integrity_check").fetchone()[0] != "ok":
                     raise ValueError("backup")
@@ -105,12 +113,12 @@ def run(cfg, backup=None, scores=None):
                 continue
             key = str(len(changes))
             (backup/key).write_bytes(raw)
-            changes[aid] = [key, a["relative_path"], _digest(updated)]
             conn.execute("""DELETE FROM article_tags WHERE article_id=? AND source='agent_auto'
                          AND suppressed=0 AND tag_id IN (SELECT id FROM tags WHERE kind!='system')""", (aid,))
             for tag in auto:
                 service.assign_article_tags(conn, aid, [tag], now, rationale=reasons[tag])
             service.sync_from_frontmatter(conn, aid, fields["tags"], now)
+            changes[aid] = [key, a["relative_path"], _digest(updated), _link_digest(conn, aid)]
             conn.execute("UPDATE articles SET frontmatter_snapshot_json=?, content_hash=? WHERE id=?",
                          (json.dumps(fields, ensure_ascii=False), _digest(updated), aid))
             (backup/(key+".new")).write_bytes(updated.encode())
@@ -120,7 +128,7 @@ def run(cfg, backup=None, scores=None):
             (backup/"manifest.json").write_text(json.dumps(manifest))
             conn.execute("UPDATE taxonomy_versions SET affected_articles_json=? WHERE version=?",
                          (json.dumps(list(changes)), manifest["version"]))
-            for key, rel, _ in changes.values():
+            for key, rel, _, _ in changes.values():
                 _replace(_path(cfg, rel), (backup/key).read_bytes(), (backup/(key+".new")).read_bytes())
     return counts
 
@@ -139,7 +147,9 @@ def rollback(cfg, backup):
         if current not in (version, version-1):
             raise ValueError("taxonomy changed")
         pending = []
-        for aid, (key, rel, digest) in info["changes"].items():
+        for aid, (key, rel, digest, links) in info["changes"].items():
+            if current == version and _link_digest(conn, aid) != links:
+                raise ValueError("tags changed")
             path = _path(cfg, rel)
             raw = path.read_bytes()
             prior = (backup/key).read_bytes()
