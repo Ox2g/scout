@@ -52,13 +52,13 @@ class TestS03TagsSync(unittest.TestCase):
             # Now user manually edits Markdown to add:
             # 1) unknown tag "智能体评测"
             # 2) nested manual tag "工程/基准"
-            # 3) alias "Harness Engineering" -> should resolve to existing "AI 智能体"
+            # 3) alias "AI Agent" -> should resolve to existing "AI 智能体"
             # 4) existing tag "模型与推理"
             md_path = paths["standard_full_embed"]
             text = md_path.read_text(encoding="utf-8")
             text = text.replace(
                 "  - 上下文与记忆\n",
-                "  - 上下文与记忆\n  - 智能体评测\n  - 工程/基准\n  - #Harness Engineering\n  - 模型与推理\n",
+                "  - 上下文与记忆\n  - 智能体评测\n  - 工程/基准\n  - #AI Agent\n  - 模型与推理\n",
             )
             md_path.write_text(text, encoding="utf-8")
 
@@ -79,8 +79,8 @@ class TestS03TagsSync(unittest.TestCase):
                     """,
                     (art1["id"],),
                 ).fetchall()
-                # Ensure no duplicate tag created for alias "Harness Engineering"
-                alias_tag = conn.execute("SELECT * FROM tags WHERE name = 'Harness Engineering'").fetchone()
+                # Ensure no duplicate tag created for alias "AI Agent"
+                alias_tag = conn.execute("SELECT * FROM tags WHERE name = 'AI Agent'").fetchone()
 
             self.assertIsNone(alias_tag)
             names = {r["name"]: r["source"] for r in rows}
@@ -169,6 +169,9 @@ class TestS03TagsSync(unittest.TestCase):
                 self.assertIn(expected, result.tags)
                 self.assertNotIn("软件工程", result.tags)
                 self.assertTrue(result.rationale[expected])
+            with db.connect() as conn:
+                for name in ["RAG", "知识图谱", "Harness Engineering", "Obsidian"]:
+                    self.assertEqual(tag_service.resolve_or_create_tag(conn, name)["name"], name)
 
 
 if __name__ == "__main__":

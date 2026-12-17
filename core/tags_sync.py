@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from core.db import ScoutDatabase
 from core.logging_utils import utc_now_iso
 
-from core.facets import classify
+from core.facets import ENTITIES, TOPICS, classify
 
 
 def normalize_tag_name(raw: str) -> str:
@@ -47,6 +47,8 @@ class TagSyncService:
             return self._follow_merge(conn, row)
 
         # 2. Confirmed alias match (case-insensitive)
+        if clean_name in TOPICS or clean_name in ENTITIES:
+            return None
         all_tags = conn.execute("SELECT * FROM tags WHERE status IN ('active', 'merged')").fetchall()
         needle = clean_name.lower()
         for candidate in all_tags:
