@@ -1,12 +1,12 @@
 import Foundation
 
-public enum DateFilterMode: Equatable, Sendable {
+public enum DateFilterMode: Codable, Equatable, Sendable {
     case all
     case specificDay(String) // YYYY-MM-DD
     case dateRange(start: String, end: String) // inclusive YYYY-MM-DD
 }
 
-public enum CollectionDateFilter: Equatable, Sendable {
+public enum CollectionDateFilter: Codable, Equatable, Sendable {
     case all, today, last7Days, last30Days
     case custom(start: Date, end: Date)
 
@@ -32,7 +32,7 @@ public enum CollectionDateFilter: Equatable, Sendable {
     }
 }
 
-public enum SidebarScope: Equatable, Sendable {
+public enum SidebarScope: Codable, Equatable, Sendable {
     case today
     case all
     case uncategorized
@@ -40,7 +40,7 @@ public enum SidebarScope: Equatable, Sendable {
     case pendingRetry
 }
 
-public struct ArticleFilterCriteria: Equatable, Sendable {
+public struct ArticleFilterCriteria: Codable, Equatable, Sendable {
     public var scope: SidebarScope = .all
     public var allDimensions: Set<Facets.Dimension> = []
     public var matchAllTags: Bool {

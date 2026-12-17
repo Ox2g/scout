@@ -3,6 +3,8 @@ import ScoutCore
 import SwiftUI
 
 struct MainWindowView: View {
+    @State private var filterName = ""
+    @State private var savingFilter = false
     @State private var tagSearch = ""
     @State private var showAllEntities = false
     @AppStorage("Scout.expandedTopics") private var expandedTopics = ""
@@ -19,6 +21,7 @@ struct MainWindowView: View {
         } detail: {
             ReaderPane(vm: vm)
         }
+        .sheet(isPresented: $savingFilter) { saveSheet }
         .onExitCommand {
             if !tagSearch.isEmpty { tagSearch = "" } else { vm.escapeFilters() }
         }
@@ -57,6 +60,55 @@ struct MainWindowView: View {
         .frame(minWidth: 1080, minHeight: 680)
     }
 
+    private var favorites: some View {
+        Section("常用筛选") {
+            ForEach(vm.savedFilters) { item in
+                let active = vm.criteria == item.criteria && vm.collectionDateFilter == item.date
+                Button {
+                    tagSearch = ""
+                    vm.applyFilter(item)
+                } label: {
+                    Label(item.name, systemImage: active ? "bookmark.fill" : "bookmark")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(item.name + " · 右键移除")
+                .contextMenu {
+                    Button("移除常用筛选", role: .destructive) { vm.removeFilter(item) }
+                }
+            }
+            Button {
+                filterName = ""
+                savingFilter = true
+            } label: {
+                Label("保存当前筛选…", systemImage: "plus")
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private var saveSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("保存常用筛选").font(.headline)
+            Text("保存当前视图、日期、标题关键词、阅读档位和标签条件。新收录的文章会自动参与筛选。")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("筛选名称", text: $filterName)
+                .accessibilityLabel("筛选名称")
+            if !filterName.isEmpty && !vm.canSaveFilter(filterName) {
+                Text("请输入非空且未使用的名称。").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("取消") { savingFilter = false }.keyboardShortcut(.cancelAction)
+                Button("保存") {
+                    vm.saveFilter(filterName)
+                    savingFilter = false
+                }.keyboardShortcut(.defaultAction).disabled(!vm.canSaveFilter(filterName))
+            }
+        }.padding(22).frame(width: 370)
+    }
+
     private var sidebarView: some View {
         List {
             Section("快捷视图") {
@@ -72,6 +124,7 @@ struct MainWindowView: View {
                 .disabled(vm.isScanning)
             }
 
+            favorites
             Section("收藏日期") {
                 CollectionDateControl(selection: $vm.collectionDateFilter)
             }

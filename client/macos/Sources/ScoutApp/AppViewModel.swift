@@ -56,6 +56,65 @@ final class ReaderState {
 
 @MainActor
 final class AppViewModel: ObservableObject {
+    struct SavedFilter: Identifiable, Codable, Equatable {
+        let name: String
+        let criteria: ArticleFilterCriteria
+        let date: CollectionDateFilter
+        var id: String { name }
+    }
+
+    @Published private(set) var savedFilters: [SavedFilter] = []
+    private var filtersFile: URL {
+        URL(fileURLWithPath: vault.databasePath).appendingPathExtension("filters.json")
+    }
+
+    private func readFilters() {
+        savedFilters = []
+        guard FileManager.default.fileExists(atPath: filtersFile.path) else { return }
+        do { savedFilters = try JSONDecoder().decode([SavedFilter].self, from: Data(contentsOf: filtersFile)) }
+        catch { errorMessage = "无法读取常用筛选，请检查资料库索引旁的 filters.json。" }
+    }
+
+    private func writeFilters(_ list: [SavedFilter]) -> Bool {
+        do {
+            if FileManager.default.fileExists(atPath: filtersFile.path) {
+                let existing = try JSONDecoder().decode([SavedFilter].self, from: Data(contentsOf: filtersFile))
+                guard existing == savedFilters else {
+                    readFilters()
+                    errorMessage = "常用筛选已在另一窗口变更，已重新载入。"
+                    return false
+                }
+            }
+            try JSONEncoder().encode(list).write(to: filtersFile, options: .atomic)
+            savedFilters = list
+            return true
+        } catch {
+            errorMessage = "无法保存常用筛选，请检查索引目录权限和筛选文件。"
+            return false
+        }
+    }
+
+    func canSaveFilter(_ name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !savedFilters.contains { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }
+    }
+
+    @discardableResult
+    func saveFilter(_ name: String) -> Bool {
+        guard canSaveFilter(name) else { return false }
+        let item = SavedFilter(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                               criteria: criteria, date: collectionDateFilter)
+        return writeFilters(savedFilters + [item])
+    }
+
+    func removeFilter(_ item: SavedFilter) {
+        _ = writeFilters(savedFilters.filter { $0.id != item.id })
+    }
+
+    func applyFilter(_ item: SavedFilter) {
+        replaceFilters(item.criteria, date: item.date)
+    }
+
     @Published var confirmation: ArticleConfirmation?
     @Published private(set) var vault: VaultSelection
     @Published private(set) var isScanning = false
@@ -107,6 +166,7 @@ final class AppViewModel: ObservableObject {
         usesSelectedClippings = saved != nil
         if saved != nil { collectionDateFilter = .all }
         reload()
+        readFilters()
         if case .failure = result {
             errorMessage = "无法读取 Vault 配置，请在「资料库 → 配置 Vault…」重新选择。"
         }
@@ -424,6 +484,7 @@ final class AppViewModel: ObservableObject {
             loadedDocument = nil
             errorMessage = nil
             installIndex(index)
+            readFilters()
             statusBanner = "已切换资料库，共 \(index.articles.count) 篇，\(result)"
             return true
         } catch {

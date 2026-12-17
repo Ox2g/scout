@@ -10,7 +10,7 @@ public struct Facets: Decodable, Sendable {
         return try! JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
     }()
 
-    public enum Dimension: String, CaseIterable, Sendable {
+    public enum Dimension: String, Codable, CaseIterable, Sendable {
         case topic = "知识主题", format = "内容类型", entity = "知识实体"
     }
 

@@ -7,6 +7,27 @@ import XCTest
 
 final class ScoutCoreTests: XCTestCase {
     @MainActor
+    func testFilterSavedConditionsReopenAndDelete() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vm = try filterFixture(root)
+        vm.collectionDateFilter = .last7Days
+        vm.criteria.searchQuery = "Agent"
+        vm.criteria.tierFilter = "精读"
+        vm.criteria.selectedTagNames = ["AI 编程", "软件工程", "案例"]
+        vm.criteria.allDimensions = [.topic]
+        XCTAssertFalse(vm.saveFilter("  "))
+        XCTAssertTrue(vm.saveFilter(" 本周精读 "))
+        XCTAssertFalse(vm.saveFilter("本周精读"))
+        let other = try filterFixture(root)
+        let saved = try XCTUnwrap(other.savedFilters.first)
+        other.applyFilter(saved)
+        XCTAssertEqual(other.criteria, vm.criteria)
+        XCTAssertEqual(other.collectionDateFilter, .last7Days)
+        other.removeFilter(saved)
+        XCTAssertTrue(try filterFixture(root).savedFilters.isEmpty)
+    }
+    @MainActor
     func testFilterModesSearchAndHiddenSelection() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
