@@ -1,6 +1,6 @@
 ---
 name: scout-official-research
-description: 自动遍历 Anthropic、OpenAI、Google DeepMind、Gemini 和 DeepSeek 官网研究文章、论文与动态，按 Scout 资料库查缺、批量补录、续跑。也可只查缺或只处理指定来源。
+description: 自动遍历 Anthropic（含 claude.dev 开发者博客）、OpenAI、Google DeepMind、Gemini 和 DeepSeek 官网研究文章、论文与动态，按 Scout 资料库查缺、批量补录、续跑。也可只查缺或只处理指定来源。
 ---
 
 # 官方研究补录
@@ -25,7 +25,7 @@ python3 -m scripts.ops.official_research --vault "$VAULT" --db "$DB" --output "$
 
 默认全部，可重复加 `--source`。只选用户指定的组。Google 全部用 `--source gemini --source deepmind`。
 
-- `anthropic` 包含 Research 总表和七个团队。
+- `anthropic` 包含 Research 总表、七个分类和 Claude 开发者博客。通过 https://claude.dev/sitemap.xml 枚举 `https://claude.dev/blog/` 下的文章。只补录该博客时，用 `--source anthropic` 查缺，仅处理 sources 包含 `anthropic/claude-dev` 的条目。
 - `openai` 包含 Research Index 与 Newsroom Research，同一查询只翻页一次。
 - `deepmind` 包含 Publications 与 Blog，范围不限于 Gemini。
 - `gemini` 包含 Google Blog 的 Gemini 模型、产品两个栏目与 Gemini 模型卡。

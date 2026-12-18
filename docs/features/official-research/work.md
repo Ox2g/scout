@@ -1,6 +1,6 @@
 # 官方研究补录
 
-状态：R1–R3 implemented，用户已确认验收。R4–R5 planned。
+状态：R1–R3 implemented，用户已确认验收。R4–R5 implemented，待用户验收。
 
 | ID | 依赖 | 验收与验证 |
 | --- | --- | --- |
@@ -9,6 +9,11 @@
 | R3 | R2 | Agent 通过 scout-clip 逐篇阅读、总结和写入。验证技能入口、交接说明与 Python 回归，不写真实库 |
 | R4 | R1、R2 | 在 anthropic 组读取 [Claude 站点地图](https://claude.dev/sitemap.xml)，只加入博客文章。离线验证过滤、去重与失败隔离 |
 | R5 | R4 | 更新技能说明，隔离库在线验证示例文章与站点地图覆盖，运行 Python 回归 |
+
+## 2026-12-18 验证
+
+- R4 通过。隔离空库在线查缺，Anthropic 九个入口无错误，去重后 264 个网址。博客 24 篇与站点地图逐条一致，含 [Rethinking Claude Code best practices](https://claude.dev/blog/rethinking-claude-code-best-practices/)。数量随官网更新变化。
+- R5 通过。Homebrew Python 3.12 运行 `python3.12 -B -m unittest discover -s tests -t .` 全部 143 项通过，含官网专项 15 项。用户目录下的 Python 3.12 在主分支与本分支均有 SQLite 打开标签回滚备份失败的问题。未写个人库或更新已安装副本。
 
 ## 2026-12-16 验证
 
