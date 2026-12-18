@@ -94,6 +94,14 @@ class OfficialResearchTests(unittest.TestCase):
         self.assertEqual(len(research.sources(["anthropic"], None)), 9)
         self.assertEqual(len(research.sources(["deepmind", "gemini"], None)), 5)
 
+    def test_broken_claude_sitemap_does_not_stop_research(self):
+        name = "anthropic/claude-dev"
+        reader = research.sources(["anthropic"], lambda url: "<urlset>")[name]
+        report = research.collect({name: reader, "other": lambda: ["https://openai.com/index/a"]},
+                                  lambda url: False)
+        self.assertEqual(list(report["errors"]), [name])
+        self.assertEqual(report["unique"], 1)
+
     def test_claude_blog_in_anthropic(self):
         from itertools import permutations
         name = "anthropic/claude-dev"

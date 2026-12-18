@@ -238,7 +238,7 @@ def collect(readers, clipped):
             if not counts[name] and name not in errors:
                 raise ValueError("empty listing")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError,
-                subprocess.CalledProcessError) as exc:
+                ElementTree.ParseError, subprocess.CalledProcessError) as exc:
             errors[name] = str(exc)
     missing = []
     existing = 0
