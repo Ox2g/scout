@@ -91,8 +91,22 @@ class OfficialResearchTests(unittest.TestCase):
         self.assertEqual(report["missing"], [])
 
     def test_source_selection(self):
-        self.assertEqual(len(research.sources(["anthropic"], None)), 8)
+        self.assertEqual(len(research.sources(["anthropic"], None)), 9)
         self.assertEqual(len(research.sources(["deepmind", "gemini"], None)), 5)
+
+    def test_claude_blog_in_anthropic(self):
+        from itertools import permutations
+        name = "anthropic/claude-dev"
+        article = "https://claude.dev/blog/rethinking-claude-code-best-practices/"
+        for order in permutations([article, article, "https://claude.dev/terminal/",
+                                   "https://openai.com/blog/example/", "https://claude.dev/blog/"]):
+            entries = "".join(f"<url><loc>{url}</loc></url>" for url in order)
+            xml = f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{entries}</urlset>'
+            fetch = {"https://claude.dev/sitemap.xml": xml}.__getitem__
+            reader = research.sources(["anthropic"], fetch)[name]
+            report = research.collect({name: reader}, lambda url: False)
+            self.assertEqual(report["errors"], {})
+            self.assertEqual(report["missing"], [{"url": article, "sources": [name]}])
 
     def test_deepmind_pagination_ignores_footer_and_follows_outbound_cards(self):
         def fetch(url):

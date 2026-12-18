@@ -2,6 +2,7 @@
 import json
 import re
 import argparse
+from xml.etree import ElementTree
 from pathlib import Path
 from core.config import load_config
 from core.clipper import is_clipped
@@ -75,6 +76,14 @@ def anthropic(fetch, path):
         page = json.loads(fetch(f"{base}listing/{door}/default/{number}"))
     if len(seen) != total:
         raise ValueError("incomplete Anthropic index")
+
+
+def claude_blog(fetch):
+    root = ElementTree.fromstring(fetch("https://claude.dev/sitemap.xml"))
+    for loc in root.findall("{*}url/{*}loc"):
+        url = (loc.text or "").strip()
+        if re.fullmatch(r"https://claude\.dev/blog/[a-zA-Z0-9_-]+/?", url):
+            yield url
 
 
 def deepseek(fetch):
@@ -171,7 +180,7 @@ def gemini(fetch, path):
 
 
 GROUPS = ("anthropic", "openai", "deepmind", "gemini", "deepseek")
-HOSTS = {"www.anthropic.com", "institute.anthropic.com", "openai.com",
+HOSTS = {"www.anthropic.com", "institute.anthropic.com", "claude.dev", "openai.com",
          "developers.googleblog.com", "antigravity.google", "research.google", "cloud.google.com",
          "deploymentsafety.openai.com", "blog.google", "deepmind.google",
          "www.deepseek.com", "arxiv.org", "github.com"}
@@ -191,6 +200,7 @@ def sources(groups, fetch):
             result[group] = partial(openai if group == "openai" else deepseek, fetch)
             continue
         if group == "anthropic":
+            result["anthropic/claude-dev"] = partial(claude_blog, fetch)
             reader = anthropic
             paths = ["research", "engineering", "science"] + [
                 "research/team/" + team for team in
